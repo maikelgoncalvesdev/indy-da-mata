@@ -10,6 +10,7 @@ import { EngineAudio } from './audio.js';
 import { Effects } from './effects.js';
 import { renderPortraits } from './portraits.js';
 import { createPostFX } from './postfx.js';
+import { createStage } from './stage.js';
 
 const LAP_OPTIONS = [3, 5, 10];
 let LAPS = LAP_OPTIONS[0];
@@ -207,6 +208,11 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 hud.setPortraits(renderPortraits(ANIMALS));
 
+// cartaz do menu e do pódio, encaixado no espaço que o CSS deixar livre
+const stage = createStage(renderer, envMap);
+stage.attach(document.getElementById('stage-spot'));
+const fitStage = () => { if (state === 'menu' || state === 'podium') stage.layout(...hud.stageArea()); };
+
 /* ---- qualidade gráfica ----
  * Os dois passes caros são o bloom (reprocessa a tela inteira várias vezes) e
  * o céu como fonte de luz (`scene.environment` custa samples por pixel em todo
@@ -299,8 +305,6 @@ let countdown = 3.5;
 let lightsOn = -1;
 let greenUntil = 0;
 let finishTimer = 0;
-let orbit = 0;
-let confettiTimer = 0;
 
 const camPos = new THREE.Vector3();
 const camTarget = new THREE.Vector3();
@@ -342,6 +346,10 @@ function placeGrid() {
 /* ---- escolhas do jogador ---- */
 function pickPilot(animal) {
   if (animal.name === player.animal.name) return;
+  if (state === 'menu') {
+    stage.setPilot(animal);
+    hud.setPilot(animal);
+  }
   const mine = player.animal;
   const rival = cars.find((c) => !c.isPlayer && c.animal.name === animal.name);
   player.setAppearance(animal);
@@ -352,7 +360,6 @@ function pickPilot(animal) {
 function pickLaps(n) {
   LAPS = n;
   store.set('voltas', n);
-  hud.setSubtitle(menuSubtitle());
   hud.setRecords(recordsText());
 }
 
@@ -374,9 +381,10 @@ const raceKey = () => `${difficulty.id}.${LAPS}`;
 
 function recordsText() {
   const r = store.get('recordes', {});
-  const lap = r.volta != null ? `Recorde da volta: ${formatTime(r.volta)}` : 'Nenhum recorde ainda — a pista é sua';
+  if (r.volta == null) return 'Nenhum recorde ainda. A pista é sua.';
   const race = r.provas?.[raceKey()];
-  return race ? `${lap}  ·  Melhor prova aqui: ${race.lugar}º em ${formatTime(race.tempo)}` : lap;
+  const lap = `Sua volta mais rápida: ${formatTime(r.volta)}.`;
+  return race ? `${lap} Melhor resultado nesta prova: ${race.lugar}º, em ${formatTime(race.tempo)}.` : lap;
 }
 
 /** Grava o que foi batido nesta prova e devolve o que há para comemorar. */
@@ -384,20 +392,17 @@ function saveRecords(place) {
   const r = store.get('recordes', {});
   const news = [];
   if (player.bestLap != null && (r.volta == null || player.bestLap < r.volta)) {
-    if (r.volta != null) news.push('novo recorde da volta!');
+    if (r.volta != null) news.push(`Volta mais rápida da sua vida: ${formatTime(player.bestLap)}.`);
     r.volta = player.bestLap;
   }
   const old = r.provas?.[raceKey()];
   if (!old || place < old.lugar || (place === old.lugar && player.finishTime < old.tempo)) {
-    if (old) news.push('sua melhor prova nesta categoria!');
+    if (old) news.push('É o seu melhor resultado nesta prova.');
     r.provas = { ...r.provas, [raceKey()]: { lugar: place, tempo: player.finishTime } };
   }
   store.set('recordes', r);
   return news;
 }
-
-const menuSubtitle = () =>
-  `${LAPS} voltas · ${cars.length} karts · você larga em último`;
 
 function showMenu() {
   placeGrid();
@@ -406,15 +411,17 @@ function showMenu() {
   hud.hideCenter();
   scenery.startLights(0);
   scenery.hideFlagman();
-  hud.showScreen({
-    title: 'INDY',
-    subtitle: menuSubtitle(),
-    cta: 'CORRER',
+  hud.showMenu({
+    pitch: 'Dez bichos, uma pista oval e nenhum juízo. Você larga em último.',
+    cta: 'Largar',
   });
-  hud.buildPicker(ANIMALS, player.animal.name, pickPilot);
+  hud.buildPicker(ANIMALS, pickPilot);
+  hud.setPilot(player.animal);
   hud.buildLapsPicker(LAP_OPTIONS, LAPS, pickLaps);
   hud.buildDifficultyPicker(DIFFICULTIES, difficulty.id, pickDifficulty);
   hud.setRecords(recordsText());
+  stage.showMenu(player.animal);
+  fitStage();
 }
 
 function startRace() {
@@ -461,17 +468,6 @@ function bestLapOverall() {
   return best;
 }
 
-/** Deixa um kart parado na pista, só para compor a cena do pódio. */
-function park(car, meters, lateral) {
-  const s = sample(meters / PERIMETER, lateral, {});
-  car.x = s.x; car.z = s.z;
-  car.heading = Math.atan2(s.dz, s.dx);
-  car.speed = car.side = car.steer = car.accel = 0;
-  car.boosting = car.braking = car.offTrack = false;
-  car.snapshot();
-  car.render(1);
-}
-
 function showPodium() {
   // Quem ainda está na pista termina a prova em simulação acelerada, para a
   // classificação sair com o tempo de todo mundo.
@@ -485,28 +481,28 @@ function showPodium() {
   const rows = sorted.map((c, i) => ({
     pos: i + 1,
     name: c.name,
-    color: '#' + c.color.toString(16).padStart(6, '0'),
-    time: c.finishTime == null ? `volta ${Math.max(1, c.lap + 1)}`
-      : i === 0 ? formatTime(c.finishTime) : `+${(c.finishTime - lead).toFixed(2)}s`,
-    note: c.bestLap != null ? `melhor ${formatTime(c.bestLap)}` : '',
+    time: c.finishTime == null ? `na volta ${Math.max(1, c.lap + 1)}`
+      : i === 0 ? formatTime(c.finishTime) : `+${(c.finishTime - lead).toFixed(2)}`,
+    best: c.bestLap != null ? formatTime(c.bestLap) : '',
     me: c.isPlayer,
   }));
   const place = sorted.indexOf(player) + 1;
   const news = saveRecords(place);
 
+  const gap = place > 1 ? `a ${(player.finishTime - lead).toFixed(2).replace('.', ',')} s da ponta` : '';
+  const how = place === 1 ? 'E foi você quem trouxe a taça.'
+    : place <= 3 ? `Você subiu ao pódio em ${place}º, ${gap}.`
+      : `Você chegou em ${place}º, ${gap}.`;
   effects.reset();
-  sorted.forEach((c, i) => {
-    if (i === 0) park(c, 2, 0);
-    else if (i < 3) park(c, -3 - i, i === 1 ? 4.2 : -4.2);
-    else park(c, -16 - Math.floor((i - 3) / 2) * 8, i % 2 ? 5 : -5);
-  });
-
-  hud.showScreen({
-    title: place === 1 ? 'VITÓRIA!' : `${place}º LUGAR`,
-    subtitle: [player.bestLap != null ? `sua melhor volta: ${formatTime(player.bestLap)}` : 'prova encerrada', ...news].join(' · '),
+  hud.showPodium({
+    winner: sorted[0].animal,
+    title: `Deu ${sorted[0].name}!`,
+    subtitle: [how, ...news].join(' '),
     rows,
-    cta: 'CORRER DE NOVO',
+    cta: 'Correr de novo',
   });
+  stage.showPodium(sorted.slice(0, 3).map((c) => c.animal));
+  fitStage();
 }
 
 const running = () => state === 'countdown' || state === 'racing' || state === 'finish';
@@ -641,16 +637,6 @@ function updateCamera(dt, back = false) {
   const m = CAM_MODES[camMode];
   const c = player;
   camera.up.set(0, 1, 0);
-
-  if (state === 'menu' || state === 'podium') {
-    // órbita lenta: no menu ao redor do seu carro, no pódio ao redor do vencedor
-    const focus = state === 'podium' ? order()[0] : player;
-    const r = state === 'podium' ? 10 : 12;
-    camera.position.set(focus.rx + Math.cos(orbit) * r, 4.2, focus.rz + Math.sin(orbit) * r);
-    camera.lookAt(focus.rx, 1.2, focus.rz);
-    setFov(50, 0);
-    return;
-  }
 
   if (state === 'countdown') {
     // sobrevoo que termina exatamente atrás do carro, na pose da corrida
@@ -873,23 +859,10 @@ function updateAudio() {
 function step(dt) {
   const ctrl = input.poll();
 
-  // menu e pódio: nada de física, só a câmera girando
+  // menu e pódio: a pista nem é desenhada, só o cartaz
   if (state === 'menu' || state === 'podium') {
-    orbit += dt * 0.22;
     audio.idle();
-    if (state === 'podium') {
-      confettiTimer -= dt;
-      if (confettiTimer <= 0) {
-        confettiTimer = 0.28;
-        const w = order()[0];
-        effects.confetti(w.x, w.z);
-      }
-    }
-    const focus = state === 'podium' ? order()[0] : player;
-    updateCamera(dt);
-    effects.update(dt, camera);
-    scenery.update(dt, state === 'podium' ? 1.6 : 0.3);
-    updateSun(focus.rx, focus.rz);
+    stage.update(dt);
     return;
   }
 
@@ -989,10 +962,39 @@ function frame(now) {
   const raw = Math.max(0, (now - last) / 1000);
   last = now;
   step(Math.min(0.1, raw));
-  wheels.sync();
   watchPerformance(raw);
+  if (state === 'menu' || state === 'podium') { warmRace(); stage.render(); } else drawRace();
+}
+
+function drawRace() {
+  wheels.sync();
   if (useBloom()) postfx.render();
   else renderer.render(scene, camera);
+}
+
+/**
+ * O menu não mostra a pista, então os shaders e texturas dela chegariam frios
+ * à largada. Compila em segundo plano e, quando pronto, desenha um quadro da
+ * corrida por baixo do cartaz.
+ */
+let warm = 'cold';
+function warmRace() {
+  if (warm === 'cold') {
+    warm = 'compiling';
+    placeCountdownCamera();
+    renderer.compileAsync(scene, camera).then(() => { warm = 'ready'; }, () => { warm = 'done'; });
+  } else if (warm === 'ready') {
+    warm = 'done';
+    drawRace();
+  }
+}
+
+/** Põe luz e câmera na pose em que a contagem começa. */
+function placeCountdownCamera() {
+  for (const c of cars) c.render(1);
+  updateSun(player.rx + player.dirX * 35, player.rz + player.dirZ * 35);
+  camera.position.set(player.rx - player.dirX * 9, 4, player.rz - player.dirZ * 9);
+  camera.lookAt(player.rx, 1.3, player.rz);
 }
 
 window.addEventListener('resize', () => {
@@ -1001,8 +1003,12 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
   postfx?.setSize(window.innerWidth, window.innerHeight);
   applyResolution();
+  fitStage();
 });
 
+// os degraus do pódio são pintados em canvas, que só enxerga fonte já carregada
+await Promise.all(['400 40px Caprasimo', '700 20px "Barlow Semi Condensed"', '500 20px "Barlow Semi Condensed"']
+  .map((f) => document.fonts.load(f))).catch(() => {});
 showMenu();
 requestAnimationFrame((now) => {
   last = now;

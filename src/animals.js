@@ -859,7 +859,8 @@ export function buildDriver(animal) {
 
 /**
  * Bandeirinha em pé: `body` parado, `head` e `arm` articulados (o braço nasce
- * na origem do ombro e aponta para cima, com a luva em y ≈ 0,72).
+ * na origem do ombro e aponta para cima, com a luva em y ≈ 0,72). `tail` é nulo
+ * nas espécies sem cauda.
  */
 export function buildMarshal(animal) {
   const body = suit(animal, 'standing');
@@ -869,5 +870,7 @@ export function buildMarshal(animal) {
   s.ball([0, 0, 0], [0.13, 0.13, 0.13]).limb([0, 0, 0], [0.02, 0.36, 0.02], 0.12, 0.095, { k: 0.05 })
     .limb([0.02, 0.36, 0.02], [0, 0.64, 0.05], 0.092, 0.075, { k: 0.04 })
     .ball([0, 0.72, 0.06], [0.085, 0.1, 0.09], { k: 0.04, color: animal.paint });
-  return { body, head, arm: mesh(s.mesh({ cell: 0.034 }), BATCH.matte, true) };
+  const tail = buildTail(animal);
+  tail?.position.set(0, 0.24, 0.56); // a curva foi traçada para quem está sentado
+  return { body, head, tail, arm: mesh(s.mesh({ cell: 0.034 }), BATCH.matte, true) };
 }

@@ -1,4 +1,4 @@
-# Indy — 3D
+# Indy da Mata
 
 Releitura em 3D do velho Indy, feita com HTML, JavaScript e three.js.
 Traçado no formato do Indianapolis Motor Speedway — retângulo arredondado com duas
@@ -89,12 +89,16 @@ renderiza sem ele.
 
 ```
 index.html        markup + HUD + importmap do three.js
-css/style.css     HUD (painéis, tacômetro, minimapa, telas de largada e resultado)
+css/style.css     HUD da corrida (painéis, tacômetro, minimapa, pausa)
+css/poster.css    menu e pódio: tipografia e arranjo em cada formato de tela
+fonts/            Caprasimo e Barlow Semi Condensed (licença OFL, junto dos arquivos)
 serve.mjs         servidor estático sem dependências
 src/track.js      matemática do oval, linha de corrida ideal, geometria, muros e alambrado
 src/car.js        física do kart, vácuo e batidas
 src/kart.js       modelo 3D do kart (carenagem, asas, mecânica) e das rodas
 src/animals.js    os 12 bichos: cabeças, macacão, caudas e o bandeirinha
+src/stage.js      cartaz do menu e do pódio: papel recortado, palco 3D e confete
+src/poster.js     cores e frase de cada piloto no cartaz
 src/sdf.js        escultura por campo de distância, usada nos bichos
 src/ai.js         piloto da CPU (perfil de velocidade, escolha de faixa, turbo) e dificuldades
 src/input.js      teclado, controle e botões de toque
@@ -118,7 +122,8 @@ src/main.js       montagem da cena, luz, câmeras, regras da prova e recordes
   quatro números
 - Grid: `CPU_COUNT` e a lista `ANIMALS` em [src/main.js](src/main.js) — cada animal é um
   piloto: nome, número, pelagem (`color`), anatomia (`kind`) e as cores da equipe
-  (`paint` na carenagem, `suit` no macacão e nas faixas). O jogador larga sempre em último
+  (`paint` na carenagem, `suit` no macacão e nas faixas). As cores e a frase do cartaz
+  ficam em [src/poster.js](src/poster.js), pelo nome. O jogador larga sempre em último
 - Dificuldade: `DIFFICULTIES` em [src/ai.js](src/ai.js) — aderência usada nas curvas,
   velocidade final, elástico e uso do turbo
 - Física do carro: `CAR_SPEC` em [src/car.js](src/car.js) (`latGrip` é a aderência em

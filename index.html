@@ -3,11 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b1016">
+<meta name="theme-color" content="#07302d">
 <meta name="description" content="Corrida 3D em oval com pilotos da fauna brasileira, feita em three.js.">
-<title>Indy — 3D</title>
+<title>Indy da Mata</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Crect width='8' height='8' fill='%23f2f2f2'/%3E%3Cg fill='%23101010'%3E%3Crect x='0' y='0' width='2' height='2'/%3E%3Crect x='4' y='0' width='2' height='2'/%3E%3Crect x='2' y='2' width='2' height='2'/%3E%3Crect x='6' y='2' width='2' height='2'/%3E%3Crect x='0' y='4' width='2' height='2'/%3E%3Crect x='4' y='4' width='2' height='2'/%3E%3Crect x='2' y='6' width='2' height='2'/%3E%3Crect x='6' y='6' width='2' height='2'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preload" href="fonts/caprasimo-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/poster.css">
 <script type="importmap">
 {
   "imports": {
@@ -21,7 +23,7 @@
   <div id="app"></div>
 
   <!-- some quando o jogo monta; se algo falhar, vira a mensagem de erro -->
-  <div id="boot"><b>INDY</b><span id="boot-msg">preparando a pista…</span></div>
+  <div id="boot"><p class="logo"><span>Indy</span><span>da Mata</span></p><span id="boot-msg">Acordando a preguiça…</span></div>
   <script>
     // script clássico de propósito: roda mesmo se os módulos não carregarem
     (function () {
@@ -84,55 +86,63 @@
 
     <div id="center" class="hidden"><div id="center-big"></div><div id="center-sub"></div></div>
 
-    <!-- menu inicial, seleção de piloto e pódio compartilham esta tela -->
+    <!-- cartaz: menu inicial e pódio. O desenho atrás é o stage.js, que se
+         encaixa em #stage-spot e assenta o chão no topo de #dock -->
     <div id="screen">
-      <h1 id="screen-title">INDY</h1>
-      <p id="screen-sub"></p>
+      <header id="brand">
+        <h1 class="logo"><span>Indy</span><span>da Mata</span></h1>
+        <p id="pitch"></p>
+      </header>
 
-      <div id="pick">
-        <p class="section-label">ESCOLHA SEU PILOTO</p>
-        <div id="pick-grid"></div>
+      <header id="result">
+        <h1 id="result-title"></h1>
+        <p id="result-sub"></p>
+      </header>
+
+      <div id="stage-spot"></div>
+
+      <section id="pilot" aria-live="polite">
+        <p id="pilot-num"></p>
+        <h2 id="pilot-name"></h2>
+        <p id="pilot-line"></p>
+      </section>
+
+      <table id="standings" aria-label="classificação final"></table>
+
+      <footer id="dock">
+        <div id="pick-grid" role="group" aria-label="escolha seu piloto"></div>
         <div id="race-opts">
-          <div>
-            <p class="section-label">VOLTAS</p>
-            <div id="laps-opts" class="opts"></div>
-          </div>
-          <div>
-            <p class="section-label">DIFICULDADE</p>
-            <div id="diff-opts" class="opts"></div>
-          </div>
+          <div class="field"><span id="laps-label">Voltas</span><div id="laps-opts" class="opts" role="group" aria-labelledby="laps-label"></div></div>
+          <div class="field"><span id="diff-label">Rivais</span><div id="diff-opts" class="opts" role="group" aria-labelledby="diff-label"></div></div>
         </div>
         <p id="records"></p>
-      </div>
-
-      <div id="podium" class="hidden"></div>
-      <table id="standings" class="hidden"></table>
-
-      <details id="controls-box">
-        <summary>Controles</summary>
-        <div id="controls">
-          <div><kbd>↑</kbd><kbd>W</kbd><span>acelerar</span></div>
-          <div><kbd>↓</kbd><kbd>S</kbd><span>frear / ré</span></div>
-          <div><kbd>←</kbd><kbd>→</kbd><span>dirigir</span></div>
-          <div><kbd>X</kbd><kbd>E</kbd><span>turbo</span></div>
-          <div><kbd>Espaço</kbd><span>freio de mão</span></div>
-          <div><kbd>B</kbd><span>olhar para trás</span></div>
-          <div><kbd>C</kbd><span>câmera</span></div>
-          <div><kbd>M</kbd><span>som</span></div>
-          <div><kbd>H</kbd><span>painéis</span></div>
-          <div><kbd>G</kbd><span>gráficos</span></div>
-          <div><kbd>R</kbd><span>reiniciar</span></div>
-          <div><kbd>Esc</kbd><span>pausar</span></div>
+        <details id="controls-box">
+          <summary>Controles</summary>
+          <div id="controls-sheet">
+            <div id="controls">
+              <div><span><kbd>↑</kbd><kbd>W</kbd></span>acelerar</div>
+              <div><span><kbd>↓</kbd><kbd>S</kbd></span>frear, dar ré</div>
+              <div><span><kbd>←</kbd><kbd>→</kbd></span>virar</div>
+              <div><span><kbd>X</kbd><kbd>E</kbd></span>turbo</div>
+              <div><span><kbd>Espaço</kbd></span>freio de mão</div>
+              <div><span><kbd>B</kbd></span>olhar para trás</div>
+              <div><span><kbd>C</kbd></span>câmera</div>
+              <div><span><kbd>Esc</kbd></span>pausar</div>
+              <div><span><kbd>R</kbd></span>recomeçar</div>
+              <div><span><kbd>M</kbd></span>som</div>
+              <div><span><kbd>H</kbd></span>painéis</div>
+              <div><span><kbd>G</kbd></span>gráficos</div>
+            </div>
+            <p>No controle: RT acelera, LT freia, A turbo, B freio de mão, X olha para trás, Y câmera, Start pausa.</p>
+          </div>
+        </details>
+        <div id="screen-actions">
+          <button id="back-btn">Trocar de piloto</button>
+          <button id="start-btn"></button>
         </div>
-        <p class="pad-hint">Controle: RT acelera · LT freia · A turbo · B freio de mão · X olha para trás · Y câmera · Start pausa</p>
-      </details>
-
-      <div id="screen-actions">
-        <button id="start-btn">CORRER</button>
-        <button id="back-btn" class="ghost hidden">TROCAR PILOTO</button>
-      </div>
-      <p class="hint"><kbd>Enter</kbd> ou <kbd>R</kbd> para largar</p>
+      </footer>
     </div>
+    <div id="wipe" aria-hidden="true"></div>
 
     <div id="pause" class="hidden" role="dialog" aria-label="jogo pausado">
       <h2>PAUSADO</h2>

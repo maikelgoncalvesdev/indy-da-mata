@@ -250,20 +250,6 @@ export class Effects {
     }
   }
 
-  /** Confete do pódio, solto acima do carro vencedor. */
-  confetti(x, z) {
-    for (let i = 0; i < 14; i++) {
-      const a = Math.random() * Math.PI * 2;
-      this.sparks.spawn({
-        x: x + Math.cos(a) * 6 * Math.random(), y: 9 + Math.random() * 5, z: z + Math.sin(a) * 6 * Math.random(),
-        vx: (Math.random() - 0.5) * 5, vy: 1 + Math.random() * 2, vz: (Math.random() - 0.5) * 5,
-        r: 0.4 + Math.random() * 0.6, g: 0.4 + Math.random() * 0.6, b: 0.4 + Math.random() * 0.6,
-        size: 0.7 + Math.random() * 0.6, life: 2.2 + Math.random() * 1.6,
-        drag: 0.5, gravity: -3.4, alpha: 1,
-      });
-    }
-  }
-
   /**
    * Emissão contínua: fumaça quando o pneu escorrega, poeira quando o carro
    * corre na grama, e a marca preta correspondente no chão.

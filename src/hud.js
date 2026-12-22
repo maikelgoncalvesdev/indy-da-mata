@@ -1,4 +1,5 @@
 import { TRACK, sample } from './track.js';
+import { CREAM, POSTERS } from './poster.js';
 
 export function formatTime(t) {
   if (t == null || !isFinite(t)) return '--:--.--';
@@ -38,12 +39,17 @@ export class HUD {
       centerBig: document.getElementById('center-big'),
       centerSub: document.getElementById('center-sub'),
       screen: document.getElementById('screen'),
-      screenTitle: document.getElementById('screen-title'),
-      screenSub: document.getElementById('screen-sub'),
-      pick: document.getElementById('pick'),
+      pitch: document.getElementById('pitch'),
+      resultTitle: document.getElementById('result-title'),
+      resultSub: document.getElementById('result-sub'),
+      pilotNum: document.getElementById('pilot-num'),
+      pilotName: document.getElementById('pilot-name'),
+      pilotLine: document.getElementById('pilot-line'),
+      spot: document.getElementById('stage-spot'),
+      dock: document.getElementById('dock'),
+      wipe: document.getElementById('wipe'),
       pickGrid: document.getElementById('pick-grid'),
       lapsOpts: document.getElementById('laps-opts'),
-      podium: document.getElementById('podium'),
       standings: document.getElementById('standings'),
       startBtn: document.getElementById('start-btn'),
       backBtn: document.getElementById('back-btn'),
@@ -375,65 +381,83 @@ export class HUD {
 
   /* ---------------- telas ---------------- */
 
-  /** Grade de pilotos: retrato + nome, com o escolhido destacado. */
-  buildPicker(animals, selectedName, onPick) {
-    const grid = this.el.pickGrid;
-    grid.replaceChildren();
-    for (const a of animals) {
-      const card = document.createElement('div');
-      card.className = 'pick-card' + (a.name === selectedName ? ' sel' : '');
-      card.tabIndex = 0;
-      card.setAttribute('role', 'button');
-      card.setAttribute('aria-label', `pilotar como ${a.name}`);
+  /** Passa a interface para as tintas do cartaz de um piloto. */
+  setInk(animal) {
+    const p = POSTERS[animal.name], st = this.el.screen.style;
+    for (const k of ['field', 'near', 'ink', 'pop']) st.setProperty('--' + k, hex(p[k]));
+    st.setProperty('--cream', hex(CREAM));
+    this.el.wipe.style.background = hex(p.near);
+  }
 
+  /** Ficha do piloto escolhido, ao lado do kart. */
+  setPilot(animal) {
+    const e = this.el;
+    this.setInk(animal);
+    e.pilotNum.textContent = `Nº ${animal.num}`;
+    e.pilotName.textContent = animal.name;
+    e.pilotName.style.setProperty('--n', animal.name.length);
+    e.pilotLine.textContent = POSTERS[animal.name].line;
+    for (const c of e.pickGrid.children) {
+      const on = c.dataset.name === animal.name;
+      c.classList.toggle('sel', on);
+      c.setAttribute('aria-pressed', String(on));
+      // só mexe na fileira, e só quando ela rola (celular)
+      if (on && e.pickGrid.scrollWidth > e.pickGrid.clientWidth) {
+        e.pickGrid.scrollTo({ left: c.offsetLeft - (e.pickGrid.clientWidth - c.offsetWidth) / 2, behavior: 'smooth' });
+      }
+    }
+  }
+
+  /** Fileira de pilotos. Setas trocam; Enter no escolhido larga. */
+  buildPicker(animals, onPick) {
+    const grid = this.el.pickGrid;
+    grid.replaceChildren(...animals.map((a) => {
+      const card = document.createElement('button');
+      card.className = 'pick-card';
+      card.dataset.name = a.name;
+      const face = document.createElement('span');
+      face.className = 'face';
+      face.style.background = hex(POSTERS[a.name].field);
       const src = this.portraits.get(a.name);
       if (src) {
         const img = document.createElement('img');
         img.src = src;
-        img.alt = a.name;
-        card.appendChild(img);
-      } else {
-        const sw = document.createElement('div');
-        sw.className = 'swatch';
-        sw.style.background = hex(a.color);
-        card.appendChild(sw);
+        img.alt = '';
+        img.draggable = false;
+        face.appendChild(img);
       }
-
-      const nm = document.createElement('div');
+      const nm = document.createElement('span');
       nm.className = 'nm';
       nm.textContent = a.name;
-      card.appendChild(nm);
-
-      const choose = () => {
-        for (const c of grid.children) c.classList.remove('sel');
-        card.classList.add('sel');
-        onPick(a);
-      };
-      card.addEventListener('click', choose);
+      card.append(face, nm);
+      card.addEventListener('click', () => onPick(a));
       card.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); choose(); }
+        if (ev.key !== 'Enter' || !card.classList.contains('sel')) return;
+        ev.preventDefault(); // Enter em quem já está escolhido larga, em vez de reescolher
+        this.el.startBtn.click();
       });
-      grid.appendChild(card);
-    }
+      return card;
+    }));
+
+    this.pickKeys ??= addEventListener('keydown', (ev) => {
+      const dir = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
+      if (!dir || !this.menuOpen) return;
+      const cards = [...this.el.pickGrid.children];
+      const at = cards.findIndex((c) => c.classList.contains('sel'));
+      const to = cards[(at + dir + cards.length) % cards.length];
+      to.click();
+      if (this.el.pickGrid.contains(document.activeElement)) to.focus({ preventScroll: true });
+    }) ?? true;
   }
 
-  /** Grupo de botões de escolha única: `options` é [{ value, big?, label }]. */
+  /** Grupo de botões de escolha única: `options` é [{ value, label }]. */
   buildOptions(box, options, selected, onPick) {
     box.replaceChildren();
-    for (const { value, big, label } of options) {
+    for (const { value, label } of options) {
       const b = document.createElement('button');
       b.className = 'opt-btn' + (value === selected ? ' sel' : '');
       b.setAttribute('aria-pressed', String(value === selected));
-      if (big != null) {
-        const n = document.createElement('span');
-        n.className = 'n';
-        n.textContent = big;
-        b.appendChild(n);
-      }
-      const t = document.createElement('span');
-      t.className = 't';
-      t.textContent = label;
-      b.appendChild(t);
+      b.textContent = label;
       b.addEventListener('click', () => {
         for (const c of box.children) { c.classList.remove('sel'); c.setAttribute('aria-pressed', 'false'); }
         b.classList.add('sel');
@@ -445,7 +469,7 @@ export class HUD {
   }
 
   buildLapsPicker(options, selected, onPick) {
-    this.buildOptions(this.el.lapsOpts, options.map((n) => ({ value: n, big: n, label: 'voltas' })), selected, onPick);
+    this.buildOptions(this.el.lapsOpts, options.map((n) => ({ value: n, label: String(n) })), selected, onPick);
   }
 
   buildDifficultyPicker(options, selected, onPick) {
@@ -454,74 +478,59 @@ export class HUD {
 
   setRecords(text) { this.el.records.textContent = text; }
 
-  /** Troca só o subtítulo, sem remontar a tela. */
-  setSubtitle(text) { this.el.screenSub.textContent = text; }
-
-  /**
-   * Menu inicial e pódio são a mesma tela: sem `rows` mostra o menu com a
-   * seleção de piloto, com `rows` mostra pódio + classificação.
-   */
-  showScreen({ title, subtitle, rows = null, cta = 'CORRER' }) {
+  /** Abre o cartaz em um dos dois arranjos do CSS: 'menu' ou 'podium'. */
+  openScreen(mode) {
     const e = this.el;
-    e.screen.classList.remove('hidden');
-    e.screenTitle.textContent = title;
-    e.screenSub.textContent = subtitle;
-    e.startBtn.textContent = cta;
+    this.menuOpen = mode === 'menu';
+    e.screen.className = mode;
     document.body.classList.add('no-hud');
     this.clearToasts();
     this.clearEffects();
     this.setNotice(null);
     this.showPause(false);
+    e.controlsBox.open = false;
     e.screen.scrollTop = 0;
+  }
 
-    if (!rows) {
-      e.pick.classList.remove('hidden');
-      e.controlsBox.classList.remove('hidden');
-      e.backBtn.classList.add('hidden');
-      e.podium.classList.add('hidden');
-      e.standings.classList.add('hidden');
-      return;
-    }
+  showMenu({ pitch, cta }) {
+    this.openScreen('menu');
+    this.el.pitch.textContent = pitch;
+    this.el.startBtn.textContent = cta;
+  }
 
-    e.pick.classList.add('hidden');
-    e.controlsBox.classList.add('hidden'); // no fim da prova o jogador já sabe jogar
-    e.backBtn.classList.remove('hidden');  // e pode voltar para trocar de piloto
+  showPodium({ winner, title, subtitle, rows, cta }) {
+    const e = this.el;
+    this.openScreen('podium');
+    this.setInk(winner);
+    e.resultTitle.textContent = title;
+    e.resultSub.textContent = subtitle;
+    e.startBtn.textContent = cta;
+    e.standings.innerHTML = '<thead><tr><th></th><th></th><th></th><th>tempo</th><th>melhor volta</th></tr></thead><tbody>'
+      + rows.map((r) => {
+        const src = this.portraits.get(r.name);
+        return `<tr class="${r.me ? 'me' : ''}">
+          <td class="p">${r.pos}</td>
+          <td class="f"><span class="face" style="background:${hex(POSTERS[r.name].field)}">${src ? `<img src="${src}" alt="">` : ''}</span></td>
+          <td class="n">${r.name}${r.me ? '<small>você</small>' : ''}</td>
+          <td>${r.time}</td><td>${r.best}</td>
+        </tr>`;
+      }).join('') + '</tbody>';
+  }
 
-    // pódio: 2º à esquerda, 1º ao centro, 3º à direita
-    const top = rows.slice(0, 3);
-    const layout = [top[1], top[0], top[2]];
-    e.podium.classList.remove('hidden');
-    e.podium.innerHTML = layout.map((r, i) => {
-      if (!r) return '<div class="step"></div>';
-      const place = i === 1 ? 1 : (i === 0 ? 2 : 3);
-      const src = this.portraits.get(r.name);
-      const face = src
-        ? `<img class="face" src="${src}" alt="${r.name}">`
-        : `<div class="face" style="background:${r.color}"></div>`;
-      return `<div class="step step-${place} ${r.me ? 'me' : ''}">
-          ${face}
-          <div class="car" style="background:${r.color}"></div>
-          <div class="who">${r.name}</div>
-          <div class="t">${r.time}</div>
-          <div class="block">${place}º</div>
-        </div>`;
-    }).join('');
-
-    e.standings.classList.remove('hidden');
-    e.standings.innerHTML = rows.map((r) => {
-      const src = this.portraits.get(r.name);
-      const face = src
-        ? `<img class="face-sm" src="${src}" alt="">`
-        : `<span class="dot" style="background:${r.color}"></span>`;
-      return `<tr class="${r.me ? 'me' : ''}">
-        <td>${face}</td>
-        <td><span class="dot" style="background:${r.color}"></span></td>
-        <td>${r.pos}º</td><td>${r.name}</td><td>${r.time}</td><td>${r.note ?? ''}</td>
-      </tr>`;
-    }).join('');
+  /** Retângulo livre para o desenho 3D e altura onde começa o chão, em px. */
+  stageArea() {
+    const { left, top, width, height } = this.el.spot.getBoundingClientRect();
+    return [{ left, top, width, height }, this.el.dock.getBoundingClientRect().top];
   }
 
   hideScreen() {
+    if (!this.el.screen.classList.contains('hidden')) {
+      // o papel cobre a tela e sai de cena, revelando a pista
+      this.el.wipe.classList.remove('go');
+      void this.el.wipe.offsetWidth;
+      this.el.wipe.classList.add('go');
+    }
+    this.menuOpen = false;
     this.el.screen.classList.add('hidden');
     document.body.classList.remove('no-hud');
   }

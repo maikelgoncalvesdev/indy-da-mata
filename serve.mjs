@@ -22,6 +22,7 @@ const TYPES = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
 };
 
 /** Caminho no disco para a URL pedida, ou null se não puder ser servido. */
