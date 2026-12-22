@@ -537,11 +537,11 @@ input.onBlur = () => pause();
 input.onCamera = () => {
   camMode = (camMode + 1) % CAM_MODES.length;
   store.set('camera', camMode);
-  hud.toast(`CÂMERA: ${CAM_MODES[camMode].name.toUpperCase()}`, '', 1200);
+  hud.toast(`Câmera ${CAM_MODES[camMode].name}`, '', 1200);
 };
 input.onMute = () => {
   store.set('muted', audio.toggleMute());
-  hud.toast(audio.muted ? 'SOM DESLIGADO' : 'SOM LIGADO', '', 1200);
+  hud.toast(audio.muted ? 'Som desligado' : 'Som ligado', '', 1200);
 };
 input.onHud = () => document.body.classList.toggle('hide-hud');
 input.onQuality = () => {
@@ -550,7 +550,7 @@ input.onQuality = () => {
   resScale = 1;
   store.set('quality', quality);
   applyQuality();
-  hud.toast(`GRÁFICOS: ${QUALITY[quality].toUpperCase()}`, '', 1400);
+  hud.toast(`Gráficos no ${QUALITY[quality]}`, '', 1400);
 };
 input.onFirstInput = () => audio.start();
 hud.onStart(() => { audio.start(); startRace(); });
@@ -787,7 +787,7 @@ function updateHud(dt) {
     heldFor += dt;
     if (shownPos == null) shownPos = pos;
     if (pos !== shownPos && heldFor > 0.9) {
-      hud.toast(pos < shownPos ? `P${pos} ▲` : `P${pos} ▼`, pos < shownPos ? 'up' : 'down', 1300);
+      hud.toast(pos < shownPos ? `Subiu para ${pos}º` : `Caiu para ${pos}º`, pos < shownPos ? 'up' : 'down', 1300);
       shownPos = pos;
     }
 
@@ -795,7 +795,7 @@ function updateHud(dt) {
     const t0 = sample(player.u, 0, _pose);
     const against = player.dirX * t0.dx + player.dirZ * t0.dz < -0.3 && player.speed > 2;
     wrongWay = against ? wrongWay + dt : 0;
-    hud.setNotice(wrongWay > 0.8 ? 'CONTRAMÃO' : null);
+    hud.setNotice(wrongWay > 0.8 ? 'Contramão!' : null);
 
     if (helpTimer > 0) {
       helpTimer -= dt;
@@ -807,14 +807,14 @@ function updateHud(dt) {
       const t = player.lapTimes[lastLapCount - 1];
       if (t === player.bestLap) bestTrace = trace.slice();
       trace.fill(NaN);
-      if (overall != null && t === overall) hud.toast(`MELHOR VOLTA DA PROVA · ${formatTime(t)}`, 'purple', 2400);
-      else if (t === player.bestLap) hud.toast(`SUA MELHOR VOLTA · ${formatTime(t)}`, 'up', 2200);
+      if (overall != null && t === overall) hud.toast(`Melhor volta da prova: ${formatTime(t)}`, 'purple', 2400);
+      else if (t === player.bestLap) hud.toast(`Sua melhor volta: ${formatTime(t)}`, 'up', 2200);
     }
 
     if (!finalLapAnnounced && player.lap === LAPS - 1) {
       finalLapAnnounced = true;
       scenery.showFlagman(pickFlagman());
-      hud.toast('ÚLTIMA VOLTA', 'gold', 2600);
+      hud.toast('Última volta', 'gold', 2600);
       audio.beep(760, 0.22);
     }
   }
@@ -883,7 +883,7 @@ function step(dt) {
       if (n > 0) audio.beep(440, 0.16);
     }
     if (countdown > 0) {
-      hud.showCenter(String(Math.min(3, Math.max(1, Math.ceil(countdown)))), 'prepare-se');
+      hud.showCenter(String(Math.min(3, Math.max(1, Math.ceil(countdown)))), 'Prepare-se');
     } else {
       state = 'racing';
       raceTime = 0;
@@ -892,12 +892,12 @@ function step(dt) {
       scenery.startLights(0, true);
       greenUntil = 1.6;
       audio.beep(990, 0.5);
-      hud.showCenter('VAI!', '');
+      hud.showCenter('Vai!', '');
       // largada perfeita: acelerar no último meio segundo, sem queimar antes
       if (throttleHeld > 0 && throttleHeld < 0.5) {
         player.speed = 9;
         player.turbo = Math.min(1, player.turbo + 0.25);
-        hud.toast('LARGADA PERFEITA', 'gold', 1600);
+        hud.toast('Largada perfeita!', 'gold', 1600);
       }
     }
   } else {
@@ -922,7 +922,7 @@ function step(dt) {
       audio.cheer();
       hud.setNotice(null);
       const place = order().indexOf(player) + 1;
-      hud.showCenter('BANDEIRADA', place === 1 ? 'você venceu a prova' : `${place}º lugar`);
+      hud.showCenter('Bandeirada!', place === 1 ? 'Você venceu a prova' : `Você chegou em ${place}º`);
     } else if (state === 'finish') {
       finishTimer -= dt;
       if (finishTimer <= 0) { showPodium(); return; }

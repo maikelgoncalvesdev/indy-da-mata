@@ -48,28 +48,28 @@
 
   <div id="hud">
     <div class="panel panel-tl">
-      <div class="row"><span class="label">VOLTA</span><span id="lap" class="value">1/3</span></div>
-      <div class="row"><span class="label">POS</span><span id="pos" class="value">1/10</span></div>
-      <div class="row"><span class="label">GAP</span><span id="gap" class="value">--</span></div>
+      <div id="place"><span id="pos">1º</span><span id="total">de 10</span></div>
+      <div class="row"><span class="label">Volta</span><span id="lap" class="value">1 de 3</span></div>
+      <div class="row"><span id="gap-label" class="label">Para o 2º</span><span id="gap" class="value">--</span></div>
       <ol id="tower" aria-label="classificação ao vivo"></ol>
     </div>
 
     <div class="panel panel-tr">
-      <div class="row"><span class="label">TEMPO</span><span id="time" class="value">0:00.00</span></div>
-      <div class="row"><span class="label">ÚLTIMA</span><span id="last" class="value">--:--.--</span></div>
-      <div class="row"><span class="label">MELHOR</span><span id="best" class="value">--:--.--</span></div>
-      <div class="row"><span class="label">DELTA</span><span id="delta" class="value">--</span></div>
+      <div class="row"><span class="label">Tempo</span><span id="time" class="value">0:00.00</span></div>
+      <div class="row"><span class="label">Última volta</span><span id="last" class="value">--:--.--</span></div>
+      <div class="row"><span class="label">Melhor volta</span><span id="best" class="value">--:--.--</span></div>
+      <div class="row"><span class="label">Nesta volta</span><span id="delta" class="value">--</span></div>
     </div>
 
     <div class="panel panel-bl">
       <div id="tacho-wrap">
         <canvas id="tacho"></canvas>
-        <div id="speed"><span id="speed-value">0</span><span class="unit">km/h</span></div>
+        <div id="speed"><span id="speed-value"></span><span class="unit">km/h</span></div>
       </div>
       <div id="turbo-row">
-        <span id="draft" class="chip">VÁCUO</span>
+        <span id="draft" class="chip">Vácuo</span>
         <div id="turbo"><i></i></div>
-        <span id="turbo-label" class="chip">TURBO</span>
+        <span id="turbo-label" class="chip">Turbo</span>
       </div>
     </div>
 
@@ -145,10 +145,11 @@
     <div id="wipe" aria-hidden="true"></div>
 
     <div id="pause" class="hidden" role="dialog" aria-label="jogo pausado">
-      <h2>PAUSADO</h2>
-      <button id="p-resume" class="primary">CONTINUAR</button>
-      <button id="p-restart" class="ghost">REINICIAR A PROVA</button>
-      <button id="p-menu" class="ghost">VOLTAR AO MENU</button>
+      <h2>Pausa</h2>
+      <p id="p-status"></p>
+      <button id="p-resume">Continuar</button>
+      <button id="p-restart">Recomeçar a prova</button>
+      <button id="p-menu">Voltar ao menu</button>
     </div>
 
     <!-- controles de toque (aparecem só em telas sem teclado) -->
@@ -158,16 +159,16 @@
         <button class="tbtn" id="t-right" aria-label="direita">▶</button>
       </div>
       <div class="tpad tpad-r">
-        <button class="tbtn tbtn-boost" id="t-boost" aria-label="turbo">TURBO</button>
-        <button class="tbtn tbtn-brake" id="t-brake" aria-label="frear">FREIO</button>
-        <button class="tbtn tbtn-gas" id="t-gas" aria-label="acelerar">GÁS</button>
+        <button class="tbtn tbtn-boost" id="t-boost" aria-label="turbo">Turbo</button>
+        <button class="tbtn tbtn-brake" id="t-brake" aria-label="frear">Freio</button>
+        <button class="tbtn tbtn-gas" id="t-gas" aria-label="acelerar">Gás</button>
       </div>
       <button id="t-pause" aria-label="pausar">❚❚</button>
     </div>
 
     <div id="help">
-      <kbd>↑</kbd> acelera &nbsp; <kbd>↓</kbd> freia &nbsp; <kbd>←</kbd><kbd>→</kbd> dirige &nbsp;
-      <kbd>X</kbd> turbo &nbsp; <kbd>B</kbd> olha para trás &nbsp; <kbd>C</kbd> câmera &nbsp; <kbd>Esc</kbd> pausa
+      <span><kbd>↑</kbd>acelera</span> <span><kbd>↓</kbd>freia</span> <span><kbd>←</kbd><kbd>→</kbd>dirige</span>
+      <span><kbd>X</kbd>turbo</span> <span><kbd>B</kbd>olha para trás</span> <span><kbd>C</kbd>câmera</span> <span><kbd>Esc</kbd>pausa</span>
     </div>
   </div>
 

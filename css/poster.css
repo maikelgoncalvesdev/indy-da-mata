@@ -1,12 +1,12 @@
-/* Cartaz do menu e do pódio. O desenho fica no canvas (src/stage.js); aqui estão
-   o texto e o arranjo. As cores chegam prontas do piloto escolhido:
+/* Cartaz do menu e do pódio, e as tintas que a corrida também usa. O desenho
+   fica no canvas (src/stage.js); aqui estão o texto e o arranjo. As cores chegam prontas do piloto escolhido:
    --field papel, --near chão escuro, --ink texto no papel, --pop destaque. */
 
 @font-face { font-family: Caprasimo; src: url(../fonts/caprasimo-400.woff2) format("woff2"); font-display: block; }
 @font-face { font-family: "Barlow Semi Condensed"; font-weight: 500; src: url(../fonts/barlow-sc-500.woff2) format("woff2"); font-display: swap; }
 @font-face { font-family: "Barlow Semi Condensed"; font-weight: 700; src: url(../fonts/barlow-sc-700.woff2) format("woff2"); font-display: swap; }
 
-#boot, #screen {
+#boot, #hud, #screen {
   --field: #0f6b60; --near: #07302d; --ink: #fff0d0; --pop: #f2b705; --cream: #fff3da;
   --checker: conic-gradient(var(--near) 25%, var(--cream) 0 50%, var(--near) 0 75%, var(--cream) 0);
   font-family: "Barlow Semi Condensed", "Segoe UI", system-ui, sans-serif;
@@ -119,27 +119,30 @@
 #controls-sheet kbd { background: var(--near); color: var(--cream); font: 700 13px/1 "Barlow Semi Condensed", system-ui, sans-serif; padding: 5px 7px; border-radius: 3px; }
 #controls-sheet p { margin-top: 16px; font-size: 14px; line-height: 1.4; }
 
-#start-btn { flex: none; }
 #screen-actions { grid-area: go; display: flex; align-items: center; gap: 12px 28px; }
-#start-btn {
-  position: relative; cursor: pointer; border: 0; overflow: hidden;
+:is(#start-btn, #p-resume) {
+  position: relative; flex: none; cursor: pointer; border: 0; overflow: hidden;
   padding: 13px 62px 17px 28px; background: var(--pop); color: var(--near);
   font: 400 31px/1 Caprasimo, Georgia, serif; letter-spacing: -.01em; white-space: nowrap;
   transition: background .4s, translate .12s;
 }
 /* a ponta do botão é um pedaço da bandeira quadriculada */
-#start-btn::after {
+:is(#start-btn, #p-resume)::after {
   content: ""; position: absolute; inset: 0 0 0 auto; width: 36px;
   background: var(--checker) 0 0 / 24px 24px;
   transition: width .25s cubic-bezier(.2, .9, .3, 1);
 }
-#start-btn:hover::after { width: 48px; }
-#start-btn:active { translate: 0 2px; }
-#back-btn {
+:is(#start-btn, #p-resume):hover::after { width: 48px; }
+:is(#start-btn, #p-resume):active { translate: 0 2px; }
+:is(#back-btn, #p-restart, #p-menu) {
   cursor: pointer; border: 0; background: none; color: var(--cream); padding: 12px 4px;
   font: 500 19px/1 "Barlow Semi Condensed", system-ui, sans-serif; text-decoration: underline; text-underline-offset: 5px;
 }
-#screen :is(button, summary):focus-visible { outline: 3px solid var(--cream); outline-offset: 4px; }
+/* na pausa os botões ficam no papel, não no chão escuro */
+#p-resume { background: var(--near); color: var(--cream); }
+:is(#p-restart, #p-menu) { color: var(--ink); }
+:is(#screen, #pause) :is(button, summary):focus-visible { outline: 3px solid var(--cream); outline-offset: 4px; }
+#pause button:focus-visible { outline-color: var(--ink); }
 
 /* ---- pódio ------------------------------------------------------------------- */
 #screen.podium {
@@ -225,9 +228,9 @@
   #race-opts { flex-wrap: nowrap; gap: 14px; font-size: 15px; }
   .field { gap: 4px; }
   .opt-btn { min-width: 36px; height: 38px; padding: 0 8px; font-size: 15px; }
-  #start-btn { font-size: 23px; padding: 9px 50px 12px 20px; }
-  #start-btn::after { background-size: 18px 18px; width: 27px; }
-  #start-btn:hover::after { width: 36px; }
+  :is(#start-btn, #p-resume) { font-size: 23px; padding: 9px 50px 12px 20px; }
+  :is(#start-btn, #p-resume)::after { background-size: 18px 18px; width: 27px; }
+  :is(#start-btn, #p-resume):hover::after { width: 36px; }
   #controls-sheet { padding: 14px 18px; }
   #controls { gap: 5px 20px; font-size: 14px; }
 
@@ -243,5 +246,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   #wipe.go { animation: none; }
-  .pick-card .face, #start-btn, #start-btn::after { transition: none; }
+  .pick-card .face, :is(#start-btn, #p-resume), :is(#start-btn, #p-resume)::after { transition: none; }
 }

@@ -23,170 +23,177 @@ html, body {
   transition: opacity .12s linear;
 }
 
+/* ---- painéis da corrida ---------------------------------------------
+   Mesmo papel recortado do cartaz, nas tintas de quem você pilota (as cores
+   vêm de hud.js; as fontes e o quadriculado, de poster.css). As laterais têm
+   a inclinação do papel que revela a pista na largada. */
 #hud {
   position: fixed; inset: 0;
   pointer-events: none;
+  color: var(--cream);
   font-variant-numeric: tabular-nums;
+  --good: #9be27a; --bad: #ff9080; --best: #d9b0ff; --alarm: #d5301f;
 }
 
-.panel {
-  position: absolute;
-  background: rgba(6, 10, 16, 0.78);
-  border: 1px solid rgba(255,255,255,0.12);
-  border-radius: 12px;
-  padding: 10px 14px;
-  /* sem backdrop-filter: por cima do canvas ele refaz o desfoque a cada quadro */
+.panel { position: absolute; }
+.panel-tl, .panel-tr { top: 0; padding: 16px 20px 18px; isolation: isolate; }
+.panel-tl { left: 0; width: 218px; padding-right: 34px; }
+.panel-tr { right: 0; width: 246px; padding-left: 42px; }
+.panel-tl::before, .panel-tr::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--near); }
+.panel-tl::before { clip-path: polygon(0 0, 100% 0, calc(100% - 22px) 100%, 0 100%); }
+.panel-tr::before { clip-path: polygon(22px 0, 100% 0, 100% 100%, 0 100%); }
+
+/* a colocação é uma tira colada por cima, que passa da borda do papel */
+#place {
+  display: flex; align-items: baseline; gap: 8px; width: max-content;
+  margin: 2px 0 14px -4px; padding: 2px 16px 8px 14px;
+  background: var(--pop); color: var(--near); rotate: -4deg;
+  font-size: 18px; font-weight: 700;
 }
+#pos { font: 400 60px/1 Caprasimo, Georgia, serif; letter-spacing: -.03em; }
 
-.panel-tl { top: 16px; left: 16px; min-width: 168px; }
-.panel-tr { top: 16px; right: 16px; text-align: right; min-width: 178px; }
-.panel-bl { bottom: 16px; left: 16px; padding: 6px 10px 2px; }
-.panel-br { bottom: 16px; right: 16px; padding: 8px; }
-
-.row { display: flex; gap: 16px; align-items: baseline; justify-content: space-between; }
-.row + .row { margin-top: 2px; }
-.label { font-size: 11px; letter-spacing: 2px; color: #b6c7dc; }
-.value { font-size: 21px; font-weight: 700; font-family: "Consolas", monospace; }
+.row { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; line-height: 1.3; }
+.label { font-size: 16px; white-space: nowrap; }
+.value { font-size: 20px; font-weight: 700; white-space: nowrap; }
+#time { font-size: 32px; line-height: 1.1; }
 
 /* cores semânticas: verde = melhora, roxo = melhor da prova, vermelho = perde */
-.value.good { color: #45e07f; }
-.value.bad { color: #ff6a5e; }
-.value.purple { color: #cf8cff; }
+.value.good { color: var(--good); }
+.value.bad { color: var(--bad); }
+.value.purple { color: var(--best); }
 
 /* ---- torre de posições -------------------------------------------- */
-#tower {
-  list-style: none; counter-reset: pos;
-  margin-top: 8px; padding-top: 7px;
-  border-top: 1px solid rgba(255,255,255,.12);
-  font-size: 12px; line-height: 1.55;
-}
-#tower li { counter-increment: pos; display: flex; align-items: center; gap: 7px; color: #cfdcea; }
-#tower li::before { content: counter(pos); width: 15px; text-align: right; color: #93a8c0; }
-#tower i { width: 4px; height: 12px; border-radius: 2px; }
-#tower b { flex: 1; font-weight: 600; }
-#tower span { font-family: "Consolas", monospace; color: #93a8c0; }
-#tower li.me, #tower li.me::before { color: #ffd54a; }
-#tower li.me b { font-weight: 800; }
+#tower { list-style: none; counter-reset: pos; margin: 10px 0 0 -20px; font-size: 15px; line-height: 21px; }
+#tower li { counter-increment: pos; display: flex; align-items: center; gap: 7px; padding: 0 8px 0 14px; }
+#tower li::before { content: counter(pos); width: 16px; text-align: right; font-weight: 700; }
+#tower i { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--cream); }
+#tower b { flex: 1; font-weight: 500; }
+#tower li.me { background: var(--cream); color: var(--near); }
+#tower li.me b { font-weight: 700; }
+#tower li.me i { box-shadow: 0 0 0 1.5px var(--near); }
 
-/* ---- turbo e vácuo ------------------------------------------------- */
-#turbo-row { display: flex; align-items: center; gap: 9px; padding: 0 2px 8px; margin-top: -12px; }
-#turbo { flex: 1; height: 9px; border-radius: 5px; overflow: hidden; background: rgba(255,255,255,.13); }
-#turbo i {
-  display: block; height: 100%; transform-origin: left; transform: scaleX(0);
-  background: linear-gradient(90deg, #2aa9ff, #7be0ff);
-}
-#turbo.low i { background: #ff6a5e; }
-.chip { font-size: 10px; font-weight: 700; letter-spacing: 1.5px; color: rgba(182,199,220,.5); }
-#draft.on { color: #7bf0a8; text-shadow: 0 0 10px rgba(69,224,127,.7); }
-#turbo-label.on { color: #7be0ff; text-shadow: 0 0 10px rgba(42,169,255,.9); }
-
-#notice {
-  position: absolute; top: 30%; left: 50%; transform: translateX(-50%);
-  padding: 10px 28px; border-radius: 10px;
-  background: #d8322a; font-size: 24px; font-weight: 900; letter-spacing: 4px;
-}
-
-/* ---- tacômetro + velocidade -------------------------------------- */
+/* ---- velocidade, turbo e vácuo: um sol nascendo na borda da tela ------ */
+.panel-bl { bottom: 0; left: 20px; padding: 6px 10px 12px; background: var(--near); border-radius: 140px 140px 0 0; }
 #tacho-wrap { position: relative; width: 260px; height: 150px; }
-#tacho { display: block; width: 260px; height: 150px; }
-#speed {
-  position: absolute; left: 0; right: 0; bottom: 26px;
-  display: flex; align-items: baseline; justify-content: center; gap: 5px;
-  pointer-events: none;
-}
-#speed-value {
-  font-size: 54px; font-weight: 800; font-family: "Consolas", monospace; line-height: 1;
-  text-shadow: 0 3px 14px rgba(0,0,0,.75);
-}
-#speed .unit { font-size: 13px; color: #b6c7dc; letter-spacing: 1px; }
+#tacho { display: block; width: 100%; height: 100%; }
+#speed { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; }
+#speed-value { display: flex; justify-content: center; font: 400 62px/.9 Caprasimo, Georgia, serif; }
+/* a Caprasimo não tem algarismos de largura fixa: cada um ganha a sua casa */
+#speed-value span { width: .64em; }
+#speed .unit { display: block; font-size: 15px; line-height: 1.2; }
 
+#turbo-row { display: flex; align-items: center; gap: 10px; padding: 6px 6px 0; }
+#turbo { flex: 1; height: 12px; background: color-mix(in srgb, var(--cream) 20%, var(--near)); transform: skewX(-20deg); overflow: hidden; }
+#turbo i { display: block; height: 100%; transform-origin: left; transform: scaleX(0); background: var(--cream); }
+#turbo.low i { background: var(--bad); }
+.chip { padding: 1px 7px 2px; font-size: 15px; font-weight: 700; line-height: 1.2; }
+#draft.on, #turbo-label.on { background: var(--pop); color: var(--near); }
+#turbo:has(+ #turbo-label.on) i { background: var(--pop); }
+
+.panel-br { right: 14px; bottom: 12px; }
 #minimap { display: block; width: 228px; height: 136px; }
 
 /* ---- avisos de rival ao lado ------------------------------------- */
 .warn {
-  position: absolute; top: 50%; width: 44px; height: 320px;
-  transform: translateY(-50%);
-  opacity: 0;
+  position: absolute; top: 50%; width: 34px; height: 260px;
+  translate: 0 -50%; opacity: 0;
+  background: var(--alarm);
   transition: opacity .1s linear;
 }
-#warn-l {
-  left: 0;
-  background: radial-gradient(ellipse at 0% 50%, rgba(255,60,50,.8), rgba(255,60,50,0) 70%);
-}
-#warn-r {
-  right: 0;
-  background: radial-gradient(ellipse at 100% 50%, rgba(255,60,50,.8), rgba(255,60,50,0) 70%);
+#warn-l { left: 0; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+#warn-r { right: 0; clip-path: polygon(100% 0, 0 50%, 100% 100%); }
+
+/* ---- tiras de aviso ----------------------------------------------- */
+#notice {
+  position: absolute; top: 30%; left: 50%; translate: -50%; rotate: -4deg;
+  padding: 6px 26px 12px; background: var(--alarm);
+  font: 400 40px/1.1 Caprasimo, Georgia, serif;
 }
 
-/* ---- toasts de evento -------------------------------------------- */
 #toasts {
-  position: absolute; top: 84px; left: 50%; transform: translateX(-50%);
-  display: flex; flex-direction: column; align-items: center; gap: 7px;
+  position: absolute; top: 22px; left: 50%; translate: -50%;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
   width: max-content;
 }
 .toast {
-  padding: 7px 20px;
-  border-radius: 999px;
-  background: rgba(6,10,16,0.85);
-  border: 1px solid rgba(255,255,255,0.2);
-  font-size: 15px; font-weight: 700; letter-spacing: 2px;
-  white-space: nowrap;
+  padding: 5px 18px 7px; rotate: -1.5deg;
+  background: var(--cream); color: var(--near);
+  font-size: 20px; font-weight: 700; line-height: 1.2; white-space: nowrap;
   animation: toastin .22s cubic-bezier(.2,1.5,.4,1);
 }
+.toast:nth-child(even) { rotate: 1deg; }
 .toast.out { animation: toastout .3s ease-in forwards; }
-.toast.gold { border-color: #f5c518; color: #ffd75e; box-shadow: 0 0 22px rgba(245,197,24,.3); }
-.toast.purple { border-color: #b06cff; color: #d9a9ff; box-shadow: 0 0 22px rgba(176,108,255,.3); }
-.toast.up { border-color: #45e07f; color: #7bf0a8; }
-.toast.down { border-color: #ff6a5e; color: #ff9d95; }
+.toast.gold { background: var(--pop); }
+.toast.purple { background: #5a2a8c; color: var(--cream); }
+.toast.down { background: var(--near); color: var(--cream); }
 @keyframes toastin { from { opacity: 0; transform: translateY(-14px) scale(.9); } }
 @keyframes toastout { to { opacity: 0; transform: translateY(-10px); } }
 
+/* ---- contagem e bandeirada ------------------------------------------ */
 #center {
-  position: absolute; inset: 0;
+  position: absolute; inset: 0 0 26vh;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  text-align: center; text-shadow: 0 4px 24px rgba(0,0,0,.8);
 }
 #center-big {
-  font-size: clamp(44px, 11vw, 120px);
-  font-weight: 900; letter-spacing: -2px; line-height: 1;
-  max-width: 96vw;
+  position: relative; padding: .06em .34em .32em; rotate: -4deg;
+  background: var(--near);
+  font: 400 clamp(56px, 11vw, 136px)/1 Caprasimo, Georgia, serif; letter-spacing: -.03em; white-space: nowrap;
 }
-#center-sub { margin-top: 10px; font-size: clamp(13px, 2vw, 18px); color: #dce8f7; letter-spacing: 2px; }
+#center-big::after {
+  content: ""; position: absolute; inset: auto 0 0; height: .16em;
+  background: var(--checker) 0 0 / .16em .16em;
+}
+#center-sub {
+  z-index: 1; margin-top: -4px; padding: 4px 16px 7px; rotate: -4deg;
+  background: var(--pop); color: var(--near); font-size: clamp(18px, 2vw, 24px); font-weight: 700;
+}
+#center-sub:empty { display: none; }
 #center.pop #center-big { animation: pop .35s cubic-bezier(.2,1.6,.4,1); }
-@keyframes pop { from { transform: scale(1.7); opacity: .2; } }
+@keyframes pop { from { transform: scale(1.5); opacity: .2; } }
 
-/* ---- pausa --------------------------------------------------------- */
+/* ---- pausa: a folha do cartaz entra por cima da prova ------------------- */
 #pause {
-  position: absolute; inset: 0; pointer-events: auto;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
-  background: rgba(4,7,12,.72);
+  position: absolute; inset: 0; pointer-events: auto; isolation: isolate;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
+  padding: 24px clamp(24px, 7vw, 120px);
+  background: color-mix(in srgb, var(--near) 60%, transparent); color: var(--ink);
+  --cut: 60%; --lean: 16vh; --band: 40px;
 }
-#pause h2 { font-size: 44px; font-weight: 900; letter-spacing: 6px; margin-bottom: 10px; }
-#pause button {
-  width: 270px; padding: 14px; cursor: pointer; border-radius: 10px;
-  font: 700 14px/1 "Segoe UI", system-ui, sans-serif; letter-spacing: 2px;
+#pause::before, #pause::after { content: ""; position: absolute; inset: 0; z-index: -1; }
+#pause::before {
+  background: var(--checker) 0 0 / 40px 40px;
+  clip-path: polygon(0 0, calc(var(--cut) + var(--band)) 0, calc(var(--cut) + var(--band) - var(--lean)) 100%, 0 100%);
 }
-#pause .primary { background: #f5c518; color: #0d1116; border: none; }
-#pause .ghost { background: transparent; color: #cfdcea; border: 1px solid rgba(255,255,255,.3); }
-#pause .ghost:hover { background: rgba(255,255,255,.1); }
+/* sol e serra, como no menu */
+#pause::after {
+  --sx: 46%; --sy: 90%; --sr: 27vh; --hill: 19%;
+  background:
+    radial-gradient(ellipse 46% var(--hill) at 14% 100%, var(--far) 99.6%, transparent),
+    radial-gradient(circle at var(--sx) var(--sy), var(--sun) var(--sr), transparent calc(var(--sr) + 1px)),
+    var(--field);
+  clip-path: polygon(0 0, var(--cut) 0, calc(var(--cut) - var(--lean)) 100%, 0 100%);
+}
+#pause h2 { font: 400 clamp(76px, 12vw, 176px)/.8 Caprasimo, Georgia, serif; letter-spacing: -.035em; }
+#p-status {
+  margin: 12px 0 clamp(28px, 6vh, 60px) 1.2em; padding: 5px 16px 8px; rotate: -4deg;
+  background: var(--pop); color: var(--near); font-size: clamp(19px, 1.9vw, 27px); font-weight: 700;
+}
+#p-resume { margin-bottom: 14px; }
+#hud:has(#pause:not(.hidden)) :is(#center, #toasts, #notice, #help, #touch, .warn) { visibility: hidden; }
 
 body.no-hud .panel, body.no-hud #help, body.no-hud #toasts, body.no-hud #notice,
 body.no-hud .warn, body.no-hud #touch { display: none; }
 body.hide-hud .panel, body.hide-hud #help { display: none; }
 
 #help {
-  position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
-  font-size: 11px; color: rgba(255,255,255,0.72);
-  text-shadow: 0 1px 4px rgba(0,0,0,.9);
-  white-space: nowrap;
+  position: absolute; bottom: 0; left: 50%; translate: -50%;
+  display: flex; gap: 16px; padding: 8px 30px 9px;
+  background: var(--near); clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  font-size: 15px; white-space: nowrap;
   transition: opacity .6s;
 }
 #help.gone { opacity: 0; }
-
-kbd {
-  background: rgba(255,255,255,0.18); border-radius: 4px;
-  padding: 1px 5px; font-family: "Consolas", monospace; font-size: 11px;
-}
+#help kbd { margin-right: 3px; padding: 1px 6px 2px; border-radius: 3px; background: var(--cream); color: var(--near); font: inherit; font-weight: 700; }
 
 .hidden { display: none !important; }
 
@@ -197,61 +204,67 @@ kbd {
   display: flex; gap: 14px;
 }
 .tpad-l { left: 18px; }
-.tpad-r { right: 18px; }
-.tbtn {
-  pointer-events: auto;
-  width: 78px; height: 78px; border-radius: 50%;
-  background: rgba(10,15,22,0.5);
-  border: 2px solid rgba(255,255,255,0.28);
-  color: #fff; font: 700 14px/1 "Segoe UI", system-ui, sans-serif;
-  touch-action: none;
+.tpad-r { right: 18px; align-items: flex-end; }
+.tbtn, #t-pause {
+  pointer-events: auto; touch-action: none; border: 0;
+  background: color-mix(in srgb, var(--near) 82%, transparent); color: var(--cream);
+  font: 700 17px/1 "Barlow Semi Condensed", system-ui, sans-serif;
 }
-.tbtn:active, .tbtn.on { background: rgba(245,197,24,0.45); border-color: #f5c518; }
-.tbtn-gas { width: 92px; height: 92px; background: rgba(60,180,110,0.34); }
-.tbtn-brake { background: rgba(200,60,50,0.32); }
-.tbtn-boost { background: rgba(42,140,220,0.36); font-size: 12px; }
-.tpad-r { align-items: flex-end; }
-#t-pause {
-  position: absolute; top: max(14px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
-  pointer-events: auto; width: 48px; height: 44px; border-radius: 10px;
-  background: rgba(6,10,16,.6); border: 1px solid rgba(255,255,255,.25); color: #fff; font-size: 13px;
-}
+.tbtn { width: 78px; height: 78px; border-radius: 50%; }
+.tbtn-gas { width: 92px; height: 92px; background: color-mix(in srgb, var(--pop) 88%, transparent); color: var(--near); font-size: 20px; }
+.tbtn:active, .tbtn.on { background: var(--cream); color: var(--near); }
+#t-pause { position: absolute; top: 0; left: 50%; translate: -50%; width: 52px; height: calc(46px + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); font-size: 14px; }
 
 /* Com botões de toque na base, os painéis inferiores sobem para não ficarem
    embaixo do polegar. */
-body.touch .panel-bl { bottom: 116px; }
-body.touch .panel-br { bottom: 116px; }
+body.touch .panel-bl, body.touch .panel-br { bottom: 122px; }
 body.touch #help { display: none; }
+body.touch #toasts { top: 56px; }
 
 /* ---- responsivo --------------------------------------------------- */
-@media (max-width: 720px) {
-  #help { display: none; }
-  #tacho-wrap { width: 176px; height: 102px; }
-  #tacho { width: 176px; height: 102px; }
+@media (max-width: 1000px) { #help { display: none; } }
+
+@media (max-width: 720px), (max-height: 560px) {
   #tower { display: none; }
-  #turbo-row { margin-top: -4px; }
-  #speed-value { font-size: 36px; }
-  #speed { bottom: 16px; }
-  .panel-tl, .panel-tr { min-width: 0; padding: 7px 10px; }
-  .value { font-size: 17px; }
-  .panel-br { transform: scale(.78); transform-origin: bottom right; }
+  .panel-tl { width: 158px; padding: 10px 24px 10px 14px; }
+  .panel-tr { width: 194px; padding: 10px 14px 10px 32px; }
+  .panel-tl::before { clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
+  .panel-tr::before { clip-path: polygon(12px 0, 100% 0, 100% 100%, 0 100%); }
+  #place { margin-bottom: 8px; padding: 0 12px 5px 10px; font-size: 15px; gap: 6px; }
+  #pos { font-size: 42px; }
+  .label { font-size: 14px; }
+  .value { font-size: 16px; }
+  #time { font-size: 24px; }
+  .toast { font-size: 17px; }
+  .panel-bl { transform: scale(.68); transform-origin: bottom left; }
+  .panel-br { transform: scale(.72); transform-origin: bottom right; }
 }
 
-/* celular em pé: o turbo sobe para cima do freio e o minimapa dá lugar */
+/* celular em pé: o turbo sobe para cima do acelerador e o minimapa dá lugar */
 @media (max-width: 560px) {
   body.touch .panel-br { display: none; }
-  body.touch .panel-bl { transform: scale(.82); transform-origin: bottom left; }
   body.touch .tpad-r { flex-wrap: wrap; justify-content: flex-end; width: 190px; }
-  body.touch .tbtn-boost { order: -1; margin-right: 106px; }
-  body.touch #t-pause { top: 112px; left: 16px; transform: none; }
+  body.touch .tbtn { width: 72px; height: 72px; }
+  body.touch .tbtn-gas { width: 88px; height: 88px; }
+  body.touch .tbtn-boost { order: -1; margin: 0 8px 0 80px; }
+  body.touch #t-pause { top: 132px; left: 0; translate: none; padding: 0; height: 46px; }
+  body.touch #toasts { top: 156px; }
+  #notice { font-size: 32px; }
 }
 
-/* celular deitado: pouca altura, então a torre e as sobras saem */
-@media (max-height: 560px) {
-  #tower { display: none; }
-  .panel-bl, .panel-br { transform: scale(.7); }
-  .panel-bl { transform-origin: bottom left; }
-  .panel-br { transform-origin: bottom right; }
+/* a folha desce do alto quando não há largura para entrar de lado */
+@media (max-width: 760px) and (orientation: portrait) {
+  #pause { --lean: 12vw; justify-content: flex-start; padding-top: 15vh; }
+  #pause::before { clip-path: polygon(0 0, 100% 0, 100% calc(74% + var(--band) - var(--lean)), 0 calc(74% + var(--band))); }
+  #pause::after { --sx: 82%; --sy: 66%; --sr: 24vw; --hill: 0%; clip-path: polygon(0 0, 100% 0, 100% calc(74% - var(--lean)), 0 74%); }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  #pause { --band: 24px; }
+  #pause::before { background-size: 24px 24px; }
+  #pause h2 { font-size: 76px; }
+  #p-status { margin: 6px 0 18px 1em; font-size: 17px; }
+  #p-resume { margin-bottom: 4px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

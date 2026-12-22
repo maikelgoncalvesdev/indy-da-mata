@@ -16,10 +16,12 @@ export class HUD {
     this.el = {
       lap: document.getElementById('lap'),
       pos: document.getElementById('pos'),
+      total: document.getElementById('total'),
       time: document.getElementById('time'),
       last: document.getElementById('last'),
       best: document.getElementById('best'),
       gap: document.getElementById('gap'),
+      gapLabel: document.getElementById('gap-label'),
       delta: document.getElementById('delta'),
       tower: document.getElementById('tower'),
       turbo: document.getElementById('turbo'),
@@ -28,7 +30,9 @@ export class HUD {
       draft: document.getElementById('draft'),
       notice: document.getElementById('notice'),
       help: document.getElementById('help'),
+      hud: document.getElementById('hud'),
       pause: document.getElementById('pause'),
+      pauseStatus: document.getElementById('p-status'),
       resumeBtn: document.getElementById('p-resume'),
       restartBtn: document.getElementById('p-restart'),
       menuBtn: document.getElementById('p-menu'),
@@ -71,6 +75,8 @@ export class HUD {
     this.trackPath = null;
     this.centerText = null;
     this.buildMinimapPath();
+    // uma casa por algarismo: a velocidade muda sem o número dançar
+    this.digits = Array.from({ length: 3 }, () => this.el.speed.appendChild(document.createElement('span')));
   }
 
   /** Canvas desenhado na densidade da tela, para não borrar em monitor HiDPI. */
@@ -119,40 +125,44 @@ export class HUD {
     const w = this.map.width, h = this.map.height;
     g.clearRect(0, 0, w, h);
 
+    // recorte do oval: borda escura, miolo na cor da serra, pista de papel
+    const { near, far, pop, cream } = this.ink;
+    const road = TRACK.width * this.scale + 3;
     g.lineJoin = g.lineCap = 'round';
-    g.strokeStyle = 'rgba(255,255,255,0.16)';
-    g.lineWidth = TRACK.width * this.scale + 4;
+    g.strokeStyle = near;
+    g.lineWidth = road + 8;
     g.stroke(this.trackPath);
-    g.strokeStyle = 'rgba(150,168,190,0.5)';
-    g.lineWidth = TRACK.width * this.scale;
+    g.fillStyle = far;
+    g.fill(this.trackPath);
+    g.lineWidth = road + 4;
     g.stroke(this.trackPath);
-    g.strokeStyle = 'rgba(255,255,255,0.28)';
-    g.lineWidth = 1;
+    g.strokeStyle = cream;
+    g.lineWidth = road;
     g.stroke(this.trackPath);
 
-    // linha de chegada
+    // linha de chegada quadriculada
     const s = sample(0, 0, {});
-    g.strokeStyle = '#ffffff';
-    g.lineWidth = 2.5;
-    g.beginPath();
-    g.moveTo(this.cx + s.x * this.scale - 5, this.cy + s.z * this.scale);
-    g.lineTo(this.cx + s.x * this.scale + 5, this.cy + s.z * this.scale);
-    g.stroke();
+    const fx = this.cx + s.x * this.scale, fy = this.cy + s.z * this.scale;
+    g.fillStyle = near;
+    for (let i = 0; i < 8; i++) g.fillRect(fx - road / 2 + (i >> 1) * road / 4, fy - 2.5 + ((i ^ (i >> 1)) & 1) * 2.5, road / 4, 2.5);
 
     // rivais primeiro, para o jogador ficar sempre por cima
     for (const c of cars) {
       if (c === player) continue;
       const x = this.cx + c.x * this.scale;
       const y = this.cy + c.z * this.scale;
-      if (c === leader) {
-        g.strokeStyle = 'rgba(245,197,24,0.95)';
-        g.lineWidth = 1.6;
+      if (c === leader) { // alvo em volta de quem lidera
+        g.fillStyle = near;
+        g.beginPath();
+        g.arc(x, y, 7, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = cream;
         g.beginPath();
         g.arc(x, y, 5.4, 0, Math.PI * 2);
-        g.stroke();
+        g.fill();
       }
       g.fillStyle = hex(c.color);
-      g.strokeStyle = 'rgba(0,0,0,0.65)';
+      g.strokeStyle = near;
       g.lineWidth = 1.2;
       g.beginPath();
       g.arc(x, y, 3.1, 0, Math.PI * 2);
@@ -167,14 +177,14 @@ export class HUD {
     g.translate(px, py);
     g.rotate(player.heading);
     g.beginPath();
-    g.moveTo(7.5, 0);
-    g.lineTo(-4.5, 4.6);
-    g.lineTo(-2.4, 0);
-    g.lineTo(-4.5, -4.6);
+    g.moveTo(10, 0);
+    g.lineTo(-6, 6.4);
+    g.lineTo(-3, 0);
+    g.lineTo(-6, -6.4);
     g.closePath();
-    g.fillStyle = '#ffffff';
-    g.strokeStyle = 'rgba(0,0,0,0.8)';
-    g.lineWidth = 1.4;
+    g.fillStyle = pop;
+    g.strokeStyle = near;
+    g.lineWidth = 2;
     g.fill();
     g.stroke();
     g.restore();
@@ -187,76 +197,70 @@ export class HUD {
     const w = this.tacho.width, h = this.tacho.height;
     g.clearRect(0, 0, w, h);
 
-    const cx = w / 2, cy = h - 24, r = Math.min(w / 2 - 14, h - 34);
-    const A0 = Math.PI * 1.02, A1 = Math.PI * 1.98;
-    const ang = (t) => A0 + (A1 - A0) * t;
-
-    // trilho
-    g.lineCap = 'round';
-    g.strokeStyle = 'rgba(255,255,255,0.13)';
-    g.lineWidth = 11;
-    g.beginPath();
-    g.arc(cx, cy, r, A0, A1);
-    g.stroke();
-
-    // faixa vermelha
-    g.strokeStyle = 'rgba(255,70,60,0.35)';
-    g.beginPath();
-    g.arc(cx, cy, r, ang(0.88), A1);
-    g.stroke();
-
-    // preenchimento
-    if (ratio > 0.002) {
-      const grad = g.createLinearGradient(cx - r, 0, cx + r, 0);
-      grad.addColorStop(0, '#3ddc84');
-      grad.addColorStop(0.55, '#f5d020');
-      grad.addColorStop(1, '#ff3b30');
-      g.strokeStyle = grad;
-      g.lineWidth = 11;
+    const { pop, cream } = this.ink;
+    const cx = w / 2, cy = h - 16, R = 122;
+    const ang = (t) => Math.PI * (1 + t);
+    // tira de papel entre dois ângulos e dois raios
+    const strip = (t0, t1, r0, r1, color) => {
+      g.fillStyle = color;
       g.beginPath();
-      g.arc(cx, cy, r, A0, ang(Math.min(1, ratio)));
-      g.stroke();
-    }
+      g.arc(cx, cy, r1, ang(t0), ang(t1));
+      g.arc(cx, cy, r0, ang(t1), ang(t0), true);
+      g.fill();
+    };
 
-    // marcas a cada 20%
-    g.strokeStyle = 'rgba(255,255,255,0.4)';
-    g.lineWidth = 2;
-    for (let i = 0; i <= 5; i++) {
-      const a = ang(i / 5);
-      const c = Math.cos(a), s = Math.sin(a);
-      g.beginPath();
-      g.moveTo(cx + c * (r - 9), cy + s * (r - 9));
-      g.lineTo(cx + c * (r + 8), cy + s * (r + 8));
-      g.stroke();
+    // leque de tiras que engrossa com a velocidade; o fim é a bandeira
+    const N = 28, FLAG = 6;
+    for (let i = 0; i < N; i++) {
+      const on = ratio > (i + 0.5) / N;
+      const a = i / N, b = (i + 1) / N;
+      const deep = 10 + 14 * a;
+      if (i < N - FLAG) {
+        g.globalAlpha = on ? 1 : 0.2;
+        strip(a + 0.004, b - 0.004, R - deep, R, on ? pop : cream);
+      } else {
+        g.globalAlpha = on ? 1 : 0.42;
+        const mid = R - 12;
+        strip(a, b, i & 1 ? mid : R - 24, i & 1 ? R : mid, cream);
+        if (on) strip(a, b, i & 1 ? R - 24 : mid, i & 1 ? mid : R, pop);
+      }
     }
 
     // luzes de troca: acendem com o giro, da esquerda para a direita
     for (let i = 0; i < 7; i++) {
-      const a = ang(0.5 + (i - 3) * 0.062);
+      const a = ang(0.5 + (i - 3) * 0.055);
       const on = rpm > 0.62 + i * 0.05;
+      g.globalAlpha = on ? 1 : 0.22;
+      g.fillStyle = on && i > 4 ? pop : cream;
       g.beginPath();
-      g.arc(cx + Math.cos(a) * (r - 24), cy + Math.sin(a) * (r - 24), 3.4, 0, Math.PI * 2);
-      g.fillStyle = !on ? 'rgba(255,255,255,0.12)' : i > 4 ? '#ff4a3d' : i > 2 ? '#ffd23d' : '#3ddc84';
+      g.arc(cx + Math.cos(a) * (R - 34), cy + Math.sin(a) * (R - 34), 3.6, 0, Math.PI * 2);
       g.fill();
     }
+    g.globalAlpha = 1;
 
-    g.fillStyle = '#ffd75e';
-    g.font = '800 21px Consolas, monospace';
+    g.fillStyle = cream;
+    g.font = '400 24px Caprasimo, Georgia, serif';
     g.textAlign = 'center';
-    g.fillText(gear, cx, cy - r + 53);
+    g.fillText(gear, cx, cy - 58);
   }
 
   /* ---------------- estado por frame ---------------- */
 
   update(st, dt = 0.016) {
     const e = this.el;
-    this.text(e.lap, `${st.lap}/${st.laps}`);
-    this.text(e.pos, `${st.pos}/${st.total}`);
+    this.text(e.lap, `${st.lap} de ${st.laps}`);
+    this.text(e.pos, `${st.pos}º`);
+    this.text(e.total, `de ${st.total}`);
+    this.text(e.gapLabel, `Para o ${st.pos > 1 ? st.pos - 1 : 2}º`);
     this.text(e.time, formatTime(st.time));
     this.text(e.last, formatTime(st.last));
     this.text(e.best, formatTime(st.best));
     this.text(e.gap, st.gap);
-    this.text(e.speed, String(Math.round(st.speedKmh)));
+    const kmh = String(Math.round(st.speedKmh));
+    this.digits.forEach((d, i) => {
+      this.text(d, kmh[i] ?? '');
+      d.hidden = i >= kmh.length;
+    });
 
     // gap: verde quando você encosta, vermelho quando abre
     e.gap.classList.toggle('good', st.gapClosing === true);
@@ -354,7 +358,9 @@ export class HUD {
 
   showPause(on) {
     this.el.pause.classList.toggle('hidden', !on);
-    if (on) this.el.resumeBtn.focus({ preventScroll: true });
+    if (!on) return;
+    this.el.pauseStatus.textContent = `Volta ${this.el.lap.textContent}, em ${this.el.pos.textContent} lugar`;
+    this.el.resumeBtn.focus({ preventScroll: true });
   }
 
   onPauseMenu({ resume, restart, menu }) {
@@ -381,18 +387,21 @@ export class HUD {
 
   /* ---------------- telas ---------------- */
 
-  /** Passa a interface para as tintas do cartaz de um piloto. */
-  setInk(animal) {
-    const p = POSTERS[animal.name], st = this.el.screen.style;
-    for (const k of ['field', 'near', 'ink', 'pop']) st.setProperty('--' + k, hex(p[k]));
-    st.setProperty('--cream', hex(CREAM));
-    this.el.wipe.style.background = hex(p.near);
+  /** Passa uma parte da interface para as tintas do cartaz de um piloto. */
+  setInk(animal, box) {
+    const p = POSTERS[animal.name];
+    const ink = { cream: hex(CREAM) };
+    for (const k of ['field', 'sun', 'far', 'near', 'ink', 'pop']) ink[k] = hex(p[k]);
+    for (const k in ink) box.style.setProperty('--' + k, ink[k]);
+    this.el.wipe.style.background = ink.near;
+    return ink;
   }
 
   /** Ficha do piloto escolhido, ao lado do kart. */
   setPilot(animal) {
     const e = this.el;
-    this.setInk(animal);
+    this.setInk(animal, e.screen);
+    this.ink = this.setInk(animal, e.hud); // a corrida segue nas cores de quem você pilota
     e.pilotNum.textContent = `Nº ${animal.num}`;
     e.pilotName.textContent = animal.name;
     e.pilotName.style.setProperty('--n', animal.name.length);
@@ -501,7 +510,7 @@ export class HUD {
   showPodium({ winner, title, subtitle, rows, cta }) {
     const e = this.el;
     this.openScreen('podium');
-    this.setInk(winner);
+    this.setInk(winner, e.screen);
     e.resultTitle.textContent = title;
     e.resultSub.textContent = subtitle;
     e.startBtn.textContent = cta;
