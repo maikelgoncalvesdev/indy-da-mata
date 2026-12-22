@@ -36,7 +36,6 @@ export class HUD {
       resumeBtn: document.getElementById('p-resume'),
       restartBtn: document.getElementById('p-restart'),
       menuBtn: document.getElementById('p-menu'),
-      keysBtn: document.getElementById('p-keys-btn'),
       keys: document.getElementById('p-keys'),
       diffOpts: document.getElementById('diff-opts'),
       records: document.getElementById('records'),
@@ -61,7 +60,6 @@ export class HUD {
       standings: document.getElementById('standings'),
       startBtn: document.getElementById('start-btn'),
       backBtn: document.getElementById('back-btn'),
-      controlsBox: document.getElementById('controls-box'),
       toasts: document.getElementById('toasts'),
       vignette: document.getElementById('vignette'),
       warnL: document.getElementById('warn-l'),
@@ -81,7 +79,8 @@ export class HUD {
     this.buildMinimapPath();
     // a folha de controles do menu, repetida na pausa
     this.el.keys.replaceChildren(...document.getElementById('controls-sheet').cloneNode(true).childNodes);
-    this.el.keysBtn.addEventListener('click', () => this.showKeys(this.el.keys.classList.contains('hidden')));
+    this.sheets = ['p-keys', 'p-sound'].map((id) => ({ sheet: document.getElementById(id), btn: document.getElementById(id + '-btn') }));
+    for (const s of this.sheets) s.btn.addEventListener('click', () => this.showSheet(s.sheet.classList.contains('hidden') ? s : null));
     // uma casa por algarismo: a velocidade muda sem o número dançar
     this.digits = Array.from({ length: 3 }, () => this.el.speed.appendChild(document.createElement('span')));
   }
@@ -365,22 +364,55 @@ export class HUD {
 
   showPause(on) {
     this.el.pause.classList.toggle('hidden', !on);
-    this.showKeys(false);
+    this.showSheet(null);
     if (!on) return;
     this.el.pauseStatus.textContent = `Volta ${this.el.lap.textContent}, em ${this.el.pos.textContent} lugar`;
     this.el.resumeBtn.focus({ preventScroll: true });
   }
 
-  showKeys(on) {
-    this.el.keys.classList.toggle('hidden', !on);
-    this.el.keysBtn.setAttribute('aria-expanded', String(on));
+  /** Abre uma das folhas da pausa (controles, som) e fecha a outra. */
+  showSheet(open) {
+    for (const s of this.sheets) {
+      s.sheet.classList.toggle('hidden', s !== open);
+      s.btn.setAttribute('aria-expanded', String(s === open));
+    }
   }
 
-  /** Fecha a folha de controles da pausa; devolve se ela estava aberta. */
-  closeKeys() {
-    const open = !this.el.keys.classList.contains('hidden');
-    this.showKeys(false);
+  /** Fecha as folhas da pausa; devolve se havia alguma aberta. */
+  closeSheets() {
+    const open = this.sheets.some((s) => !s.sheet.classList.contains('hidden'));
+    this.showSheet(null);
     return open;
+  }
+
+  /** Réguas de volume no menu e na pausa, sempre iguais. onChange(tipo, 0..10, soltou). */
+  buildVolumes(values, onChange) {
+    const boxes = [...document.querySelectorAll('.volumes')];
+    for (const box of boxes) {
+      for (const [kind, label] of [['music', 'Música'], ['fx', 'Efeitos']]) {
+        const row = document.createElement('label'), name = document.createElement('span'), bar = document.createElement('input'), out = document.createElement('output');
+        name.textContent = label;
+        Object.assign(bar, { type: 'range', min: 0, max: 10, step: 1 });
+        bar.dataset.kind = kind;
+        const change = (done) => { this.showVolume(kind, bar.valueAsNumber); onChange(kind, bar.valueAsNumber, done); };
+        bar.addEventListener('input', () => change(false));
+        bar.addEventListener('change', () => change(true));
+        row.append(name, bar, out);
+        box.append(row);
+      }
+      const tip = document.createElement('p');
+      tip.innerHTML = 'A tecla <kbd>M</kbd> liga e desliga tudo.';
+      box.append(tip);
+    }
+    for (const kind in values) this.showVolume(kind, values[kind]);
+  }
+
+  showVolume(kind, value) {
+    for (const bar of document.querySelectorAll(`[data-kind=${kind}]`)) {
+      bar.value = value;
+      bar.style.setProperty('--at', `${value * 10}%`);
+      bar.nextElementSibling.textContent = value || 'mudo';
+    }
   }
 
   onPauseMenu({ resume, restart, menu }) {
@@ -494,7 +526,7 @@ export class HUD {
 
     this.pickKeys ??= addEventListener('keydown', (ev) => {
       const dir = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
-      if (!dir || !this.menuOpen) return;
+      if (!dir || !this.menuOpen || ev.target.type === 'range') return;
       const cards = [...this.el.pickGrid.children];
       const at = cards.findIndex((c) => c.classList.contains('sel'));
       const to = cards[(at + dir + cards.length) % cards.length];
@@ -541,7 +573,7 @@ export class HUD {
     this.clearEffects();
     this.setNotice(null);
     this.showPause(false);
-    e.controlsBox.open = false;
+    for (const d of document.querySelectorAll('.slip')) d.open = false;
     e.screen.scrollTop = 0;
   }
 

@@ -58,7 +58,7 @@
 .menu #stage-spot:active { cursor: grabbing; }
 .menu #pilot { grid-area: pilot; }
 .menu #result, .menu #standings, .menu #back-btn,
-.podium #brand, .podium #pilot, .podium #pick-grid, .podium #race-opts, .podium #records, .podium #controls-box { display: none; }
+.podium #brand, .podium #pilot, .podium #pick-grid, .podium #race-opts, .podium #records, .podium #menu-links { display: none; }
 
 #pitch { margin-top: 1.7em; max-width: 19ch; font-size: clamp(18px, 1.75vw, 25px); line-height: 1.22; text-wrap: balance; }
 
@@ -118,23 +118,34 @@
 
 #records { grid-area: records; font-size: 15px; line-height: 1.3; text-wrap: balance; }
 
-#controls-box { grid-area: help; position: relative; }
-#controls-box summary { cursor: pointer; padding: 12px 4px; font-size: 17px; text-decoration: underline; text-underline-offset: 4px; list-style: none; }
-#controls-box summary::-webkit-details-marker { display: none; }
+#menu-links { grid-area: help; position: relative; display: flex; gap: 18px; }
+.slip summary { cursor: pointer; padding: 12px 4px; font-size: 17px; text-decoration: underline; text-underline-offset: 4px; list-style: none; }
+.slip summary::-webkit-details-marker { display: none; }
 .keys { padding: 24px 26px; background: var(--cream); color: var(--near); }
-#controls-sheet {
+.slip-sheet {
   position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 2;
   width: min(470px, calc(100vw - 40px)); box-shadow: 0 14px 40px rgb(0 0 0 / .35);
 }
+/* réguas de volume: o trecho cheio é quadriculado, como a bandeira */
+.volumes label { display: grid; grid-template-columns: 64px 1fr 42px; align-items: center; gap: 12px; height: 44px; font-size: 18px; font-weight: 700; }
+.volumes output { text-align: right; font-variant-numeric: tabular-nums; }
+.volumes input { appearance: none; width: 100%; height: 32px; margin: 0; background: none; cursor: pointer; --track: linear-gradient(90deg, transparent var(--at), color-mix(in srgb, var(--near) 22%, var(--cream)) 0), var(--checker) 0 0 / 14px 14px; }
+.volumes input::-webkit-slider-runnable-track { height: 14px; background: var(--track); }
+.volumes input::-moz-range-track { height: 14px; background: var(--track); }
+.volumes input::-webkit-slider-thumb { appearance: none; width: 18px; height: 32px; margin-top: -9px; background: var(--near); box-shadow: 0 0 0 3px var(--cream); rotate: -4deg; }
+.volumes input::-moz-range-thumb { border: 0; border-radius: 0; width: 18px; height: 32px; background: var(--near); box-shadow: 0 0 0 3px var(--cream); }
+.volumes input:focus-visible { outline: 3px solid var(--near); outline-offset: 2px; }
+
 .keys-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 24px; font-size: 16px; }
 .keys-list div { display: grid; grid-template-columns: 74px 1fr; align-items: center; }
 .keys-list span { display: flex; gap: 4px; }
 .keys kbd { background: var(--near); color: var(--cream); font: 700 13px/1 "Barlow Semi Condensed", system-ui, sans-serif; padding: 5px 7px; border-radius: 3px; }
 .keys p { margin-top: 16px; font-size: 14px; line-height: 1.4; }
+.keys p kbd { margin: 0 2px; }
 .keys .keys-touch { display: none; }
 /* sem teclado: explica os botões da tela no lugar das teclas */
 @media (hover: none) and (pointer: coarse) {
-  .keys-list { display: none; }
+  .keys-list, .volumes p { display: none; }
   .keys .keys-touch { display: block; margin: 0; font-size: 16px; }
 }
 
@@ -153,13 +164,13 @@
 }
 :is(#start-btn, #p-resume):hover::after { width: 48px; }
 :is(#start-btn, #p-resume):active { translate: 0 2px; }
-:is(#back-btn, #p-keys-btn, #p-restart, #p-menu) {
+:is(#back-btn, #p-keys-btn, #p-sound-btn, #p-restart, #p-menu) {
   cursor: pointer; border: 0; background: none; color: var(--cream); padding: 12px 4px;
   font: 500 19px/1 "Barlow Semi Condensed", system-ui, sans-serif; text-decoration: underline; text-underline-offset: 5px;
 }
 /* na pausa os botões ficam no papel, não no chão escuro */
 #p-resume { background: var(--near); color: var(--cream); }
-#pause :is(#p-keys-btn, #p-restart, #p-menu) { color: var(--ink); }
+#pause :is(#p-keys-btn, #p-sound-btn, #p-restart, #p-menu) { color: var(--ink); }
 :is(#screen, #pause) :is(button, summary):focus-visible { outline: 3px solid var(--cream); outline-offset: 4px; }
 #pause button:focus-visible { outline-color: var(--ink); }
 
@@ -221,7 +232,7 @@
   #race-opts { justify-content: space-between; gap: 0 12px; font-size: 16px; }
   .field { gap: 4px; }
   .opt-btn { padding: 0 9px; min-width: 40px; font-size: 16px; }
-  #controls-sheet { right: auto; left: 0; }
+  .slip-sheet { right: auto; left: 0; }
   #screen-actions { justify-content: flex-end; }
 
   #screen.podium { grid-template: "result" auto "spot" minmax(170px, 1fr) "table" auto "dock" auto / minmax(0, 1fr); }

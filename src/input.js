@@ -25,8 +25,6 @@ export class Input {
     this.onMute = null;
     this.onHud = null;
     this.onQuality = null;
-    this.onFirstInput = null;
-    this._used = false;
 
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
@@ -34,6 +32,7 @@ export class Input {
       // botão — senão largar pelo teclado dispararia a corrida duas vezes
       const inUI = e.target?.closest?.('#screen, #pause');
       if (inUI && ['Enter', 'NumpadEnter', 'Space'].includes(e.code)) return;
+      if (e.target?.type === 'range' && e.code.startsWith('Arrow')) return; // as setas movem a régua de volume
       this.down.add(e.code);
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
       if (e.code === 'KeyR') this.onRestart?.();
@@ -43,7 +42,6 @@ export class Input {
       if (e.code === 'KeyM') this.onMute?.();
       if (e.code === 'KeyH') this.onHud?.();
       if (e.code === 'KeyG') this.onQuality?.();
-      if (!this._used) { this._used = true; this.onFirstInput?.(); }
     });
     addEventListener('keyup', (e) => this.down.delete(e.code));
     const release = () => { this.down.clear(); this.clearTouch(); this.onBlur?.(); };
@@ -77,7 +75,6 @@ export class Input {
         el.setPointerCapture?.(e.pointerId);
         this.touch[action] = true;
         el.classList.add('on');
-        if (!this._used) { this._used = true; this.onFirstInput?.(); }
       };
       const off = (e) => {
         e.preventDefault();

@@ -41,7 +41,7 @@ O three.js vem de CDN (`cdn.jsdelivr.net`), então a primeira execução precisa
 | `G` | | qualidade gráfica (alto / médio / rápido) |
 | `R` | | reiniciar a prova |
 
-Em telas de toque aparecem os botões na base e a pausa no alto. O jogo pausa sozinho
+Música e efeitos têm volumes separados em "Som", no menu e na pausa. Em telas de toque aparecem os botões na base e a pausa no alto. O jogo pausa sozinho
 quando a janela perde o foco.
 
 ## Dicas de pilotagem
@@ -108,7 +108,10 @@ src/portraits.js  retratos 3D dos animais, gerados uma vez no boot para a interf
 src/meshutil.js   fusão de geometrias por material (corta draw calls)
 src/postfx.js     bloom opcional (addons do three, com fallback)
 src/hud.js        painéis, tacômetro, minimapa, avisos e telas
-src/audio.js      motor e efeitos sintetizados (sem arquivos de áudio)
+src/synth.js      cálculo de todos os sons (motor, pista, torcida, instrumentos, bichos)
+src/synth-worker.js  roda o synth.js fora da linha principal
+src/audio.js      mixagem: motor, rivais no espaço, avisos, eco e volumes
+src/music.js      trilha: baião no menu e na pausa, batucada na última volta e samba no pódio
 src/main.js       montagem da cena, luz, câmeras, regras da prova e recordes
 ```
 

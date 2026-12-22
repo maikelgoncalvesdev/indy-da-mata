@@ -6,7 +6,7 @@ import { AIDriver, DIFFICULTIES } from './ai.js';
 import { Input } from './input.js';
 import { buildScenery, SUN_DIR } from './scenery.js';
 import { HUD, formatTime } from './hud.js';
-import { EngineAudio } from './audio.js';
+import { GameAudio } from './audio.js';
 import { Effects } from './effects.js';
 import { renderPortraits } from './portraits.js';
 import { createPostFX } from './postfx.js';
@@ -220,7 +220,7 @@ scene.add(buildGridMarks());
 /* Sistemas                                                            */
 /* ------------------------------------------------------------------ */
 const hud = new HUD();
-const audio = new EngineAudio(store.get('muted', false));
+const audio = new GameAudio({ muted: store.get('muted', false), volume: store.get('volume', {}) });
 const input = new Input();
 const effects = new Effects(scene, cars);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -341,6 +341,8 @@ let gapRef = null;
 let gapPrev = 0;
 let gapTrend = 0;
 let wrongWay = 0;
+let wrongBeep = 0;   // espera até o próximo apito de contramão
+let scraping = 0;    // 0..1, lataria encostada no muro
 let helpTimer = 0;
 let throttleHeld = 0;     // para a largada perfeita
 
@@ -386,6 +388,7 @@ function pickPilot(animal) {
   wear(dressed(animal));
   rival?.setAppearance(mine); // troca com quem já estava usando esse animal
   store.set('piloto', animal.name);
+  audio.voice(animal.name);
 }
 
 function pickPaint(paint) {
@@ -393,11 +396,13 @@ function pickPaint(paint) {
   const animal = byName(player.animal.name);
   store.set('cores', { ...store.get('cores', {}), [animal.name]: paint });
   wear(repaint(animal, paint));
+  audio.cue('paint');
 }
 
 function pickLaps(n) {
   LAPS = n;
   store.set('voltas', n);
+  audio.cue('tick');
   hud.setRecords(recordsText());
 }
 
@@ -405,6 +410,7 @@ function pickDifficulty(id) {
   difficulty = DIFFICULTIES.find((d) => d.id === id) ?? DIFFICULTIES[1];
   drivers.forEach((d) => d.setDifficulty(difficulty));
   store.set('dificuldade', difficulty.id);
+  audio.cue('tick');
   hud.setRecords(recordsText());
 }
 
@@ -447,6 +453,7 @@ function showMenu() {
   placeGrid();
   state = 'menu';
   pausedFrom = null;
+  audio.hush();
   hud.hideCenter();
   scenery.startLights(0);
   scenery.hideFlagman();
@@ -465,6 +472,9 @@ function showMenu() {
 }
 
 function startRace() {
+  audio.start();
+  audio.hush();
+  audio.cue('start');
   placeGrid();
   raceTime = 0;
   countdown = 3.5;
@@ -474,7 +484,8 @@ function startRace() {
   accumulator = 0;
   shownPos = heldPos = null;
   heldFor = 0;
-  wrongWay = 0;
+  wrongWay = wrongBeep = 0;
+  scraping = 0;
   throttleHeld = 0;
   helpTimer = 9;
   trace.fill(NaN);
@@ -515,8 +526,9 @@ function showPodium() {
 
   state = 'podium';
   hud.hideCenter();
-  audio.cheer();
   const sorted = order();
+  audio.react(1, 4);
+  audio.voice(sorted[0].name, 0.9);
   const lead = sorted[0].finishTime;
   const rows = sorted.map((c, i) => ({
     pos: i + 1,
@@ -552,6 +564,7 @@ function pause() {
   pausedFrom = state;
   state = 'paused';
   input.down.clear();
+  audio.cue('paper');
   hud.showPause(true);
 }
 
@@ -559,6 +572,7 @@ function resume() {
   if (state !== 'paused') return;
   state = pausedFrom;
   pausedFrom = null;
+  audio.cue('paper');
   hud.showPause(false);
   document.activeElement?.blur?.(); // senão o Espaço apertaria o botão escondido
 }
@@ -570,13 +584,14 @@ input.onStart = () => {
   else pause();
 };
 input.onEscape = () => {
-  if (state === 'paused') hud.closeKeys() || resume(); // com os controles abertos, Esc só fecha a folha
+  if (state === 'paused') hud.closeSheets() || resume(); // com uma folha aberta, Esc só fecha a folha
   else pause();
 };
 input.onBlur = () => pause();
 input.onCamera = () => {
   camMode = (camMode + 1) % CAM_MODES.length;
   store.set('camera', camMode);
+  audio.cue('tick');
   hud.toast(`Câmera ${CAM_MODES[camMode].name}`, '', 1200);
 };
 input.onMute = () => {
@@ -592,8 +607,14 @@ input.onQuality = () => {
   applyQuality();
   hud.toast(`Gráficos no ${QUALITY[quality]}`, '', 1400);
 };
-input.onFirstInput = () => audio.start();
-hud.onStart(() => { audio.start(); startRace(); });
+// o navegador só libera o som num gesto; `start` depois disso não custa nada
+for (const ev of ['click', 'keydown']) addEventListener(ev, () => audio.start(), { capture: true });
+hud.buildVolumes(audio.volume, (kind, value, done) => {
+  audio.setVolume(kind, value);
+  store.set('volume', audio.volume);
+  if (done && kind === 'fx') audio.cue('tick');
+});
+hud.onStart(() => startRace());
 hud.onBack(() => showMenu());
 hud.onPauseMenu({ resume, restart: startRace, menu: showMenu });
 
@@ -636,7 +657,8 @@ function onCrash(a, b, x, z, force) {
   if (force > 0.12) effects.impact(x, 0.55, z, force * 0.8);
   if (a.isPlayer || b.isPlayer) {
     shake = Math.max(shake, 0.12 + force * 0.6);
-    audio.crash(0.2 + force * 0.7);
+    const dx = x - player.x, dz = z - player.z;
+    audio.crash(0.2 + force * 0.7, { kart: true, pan: (dz * player.dirX - dx * player.dirZ) / 2 });
     input.rumble(0.25 + force);
   }
 }
@@ -828,6 +850,7 @@ function updateHud(dt) {
     if (shownPos == null) shownPos = pos;
     if (pos !== shownPos && heldFor > 0.9) {
       hud.toast(pos < shownPos ? `Subiu para ${pos}º` : `Caiu para ${pos}º`, pos < shownPos ? 'up' : 'down', 1300);
+      audio.cue(pos < shownPos ? 'up' : 'down');
       shownPos = pos;
     }
 
@@ -836,6 +859,8 @@ function updateHud(dt) {
     const against = player.dirX * t0.dx + player.dirZ * t0.dz < -0.3 && player.speed > 2;
     wrongWay = against ? wrongWay + dt : 0;
     hud.setNotice(wrongWay > 0.8 ? 'Contramão!' : null);
+    wrongBeep -= dt;
+    if (wrongWay > 0.8 && wrongBeep <= 0) { wrongBeep = 1.1; audio.cue('wrong'); }
 
     if (helpTimer > 0) {
       helpTimer -= dt;
@@ -847,15 +872,20 @@ function updateHud(dt) {
       const t = player.lapTimes[lastLapCount - 1];
       if (t === player.bestLap) bestTrace = trace.slice();
       trace.fill(NaN);
-      if (overall != null && t === overall) hud.toast(`Melhor volta da prova: ${formatTime(t)}`, 'purple', 2400);
-      else if (t === player.bestLap) hud.toast(`Sua melhor volta: ${formatTime(t)}`, 'up', 2200);
+      if (overall != null && t === overall) {
+        hud.toast(`Melhor volta da prova: ${formatTime(t)}`, 'purple', 2400);
+        audio.cue('record');
+      } else if (t === player.bestLap) {
+        hud.toast(`Sua melhor volta: ${formatTime(t)}`, 'up', 2200);
+        audio.cue('bestLap');
+      }
     }
 
     if (!finalLapAnnounced && player.lap === LAPS - 1) {
       finalLapAnnounced = true;
       scenery.showFlagman(pickFlagman());
       hud.toast('Última volta', 'gold', 2600);
-      audio.beep(760, 0.22);
+      audio.cue('lastLap');
     }
   }
 }
@@ -875,7 +905,7 @@ function updateAudio() {
     if (dist > 60) continue;
     const nx = dx / (dist || 1), nz = dz / (dist || 1);
     const vx = (player.dirX * player.speed - c.dirX * c.speed), vz = (player.dirZ * player.speed - c.dirZ * c.speed);
-    _voices.push({ dist, pan: nx * rx + nz * rz, closing: vx * nx + vz * nz, rpm: c.rpm });
+    _voices.push({ car: c, dist, pan: nx * rx + nz * rz, closing: vx * nx + vz * nz, rpm: c.rpm });
   }
   _voices.sort((a, b) => a.dist - b.dist);
 
@@ -883,11 +913,14 @@ function updateAudio() {
   const x = Math.abs(player.x) / (TRACK.longStraight / 2);
   audio.update({
     rpm: state === 'countdown' ? 0.12 + 0.6 * Math.min(1, throttleHeld * 3) : player.rpm,
+    gear: state === 'countdown' ? 0 : player.gear,
     throttle: player.throttle > 0 || (state === 'countdown' && throttleHeld > 0),
     speed: Math.min(1, Math.abs(player.speed) / CAR_SPEC.maxSpeed),
     slip: player.slip,
     offTrack: player.offTrack,
     boosting: player.boosting,
+    draft: player.draft,
+    scrape: scraping,
     crowd: (state === 'countdown' || state === 'finish' ? 1 : 0.6) * Math.max(0.3, 1.2 - x),
     rivals: _voices,
   });
@@ -896,8 +929,16 @@ function updateAudio() {
 /* ------------------------------------------------------------------ */
 /* Loop                                                                */
 /* ------------------------------------------------------------------ */
+/** Trilha de cada momento; na pausa toca a do menu, para dar para acertar o volume. */
+function sceneMusic() {
+  if (state === 'paused') return 'menu';
+  if (state === 'racing') return finalLapAnnounced ? 'last' : null;
+  return state === 'menu' || state === 'podium' ? state : null;
+}
+
 function step(dt) {
   const ctrl = input.poll();
+  audio.scene(sceneMusic());
 
   // menu e pódio: a pista nem é desenhada, só o cartaz
   if (state === 'menu' || state === 'podium') {
@@ -908,7 +949,7 @@ function step(dt) {
 
   // pausado: congela tudo, inclusive a câmera
   if (state === 'paused') {
-    audio.idle();
+    audio.idle(true);
     return;
   }
 
@@ -920,7 +961,7 @@ function step(dt) {
     if (n !== lightsOn) {
       lightsOn = n;
       scenery.startLights(n);
-      if (n > 0) audio.beep(440, 0.16);
+      if (n > 0) audio.cue('light');
     }
     if (countdown > 0) {
       hud.showCenter(String(Math.min(3, Math.max(1, Math.ceil(countdown)))), 'Prepare-se');
@@ -931,13 +972,14 @@ function step(dt) {
       cars.forEach((c) => { c.lapStart = 0; });
       scenery.startLights(0, true);
       greenUntil = 1.6;
-      audio.beep(990, 0.5);
+      audio.cue('go');
       hud.showCenter('Vai!', '');
       // largada perfeita: acelerar no último meio segundo, sem queimar antes
       if (throttleHeld > 0 && throttleHeld < 0.5) {
         player.speed = 9;
         player.turbo = Math.min(1, player.turbo + 0.25);
         hud.toast('Largada perfeita!', 'gold', 1600);
+        audio.cue('perfect');
       }
     }
   } else {
@@ -958,8 +1000,7 @@ function step(dt) {
     if (state === 'racing' && player.finished) {
       state = 'finish';
       finishTimer = 3;
-      audio.beep(880, 0.6);
-      audio.cheer();
+      audio.cue('finish');
       hud.setNotice(null);
       const place = order().indexOf(player) + 1;
       hud.showCenter('Bandeirada!', place === 1 ? 'Você venceu a prova' : `Você chegou em ${place}º`);
@@ -974,11 +1015,13 @@ function step(dt) {
   for (const c of cars) c.render(alpha, dt);
 
   // efeitos ligados ao jogador
+  scraping = Math.max(player.wallHit > 0 ? 0.4 + 0.6 * player.wallHit : 0, scraping * Math.exp(-dt * 9));
   for (const c of cars) {
     if (c.wallHit > 0.04) {
       if (c === player) {
         shake = Math.max(shake, c.wallHit * 0.9);
-        audio.crash(c.wallHit);
+        const side = Math.sign((c.wallZ - c.z) * c.dirX - (c.wallX - c.x) * c.dirZ);
+        audio.crash(c.wallHit, { pan: side * 0.6 });
         input.rumble(c.wallHit);
       }
       effects.impact(c.wallX ?? c.x, 0.6, c.wallZ ?? c.z, c.wallHit);
@@ -1054,6 +1097,7 @@ requestAnimationFrame((now) => {
   last = now;
   frame(now);
   window.__indyReady = true;
+  audio.prepare([`bicho:${player.name}`]); // depois da carga, para não disputar com ela
   const boot = document.getElementById('boot');
   boot?.classList.add('done');
   setTimeout(() => boot?.remove(), 500);

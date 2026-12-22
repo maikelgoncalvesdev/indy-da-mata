@@ -118,9 +118,14 @@
           <div class="field"><span id="diff-label">Rivais</span><div id="diff-opts" class="opts" role="group" aria-labelledby="diff-label"></div></div>
         </div>
         <p id="records"></p>
-        <details id="controls-box">
+        <div id="menu-links">
+        <details class="slip" name="folha">
+          <summary>Som</summary>
+          <div class="slip-sheet keys volumes"></div>
+        </details>
+        <details class="slip" name="folha">
           <summary>Controles</summary>
-          <div id="controls-sheet" class="keys">
+          <div id="controls-sheet" class="slip-sheet keys">
             <div class="keys-list">
               <div><span><kbd>↑</kbd><kbd>W</kbd></span>acelerar</div>
               <div><span><kbd>↓</kbd><kbd>S</kbd></span>frear, dar ré</div>
@@ -139,6 +144,7 @@
             <p>No controle: RT acelera, LT freia, A turbo, B freio de mão, X olha para trás, Y câmera, Start pausa.</p>
           </div>
         </details>
+        </div>
         <div id="screen-actions">
           <button id="back-btn">Trocar de piloto</button>
           <button id="start-btn"></button>
@@ -152,9 +158,11 @@
       <p id="p-status"></p>
       <button id="p-resume">Continuar</button>
       <button id="p-keys-btn" aria-expanded="false" aria-controls="p-keys">Controles</button>
+      <button id="p-sound-btn" aria-expanded="false" aria-controls="p-sound">Som</button>
       <button id="p-restart">Recomeçar a prova</button>
       <button id="p-menu">Voltar ao menu</button>
-      <div id="p-keys" class="keys hidden"></div>
+      <div id="p-keys" class="keys p-sheet hidden"></div>
+      <div id="p-sound" class="keys p-sheet volumes hidden"></div>
     </div>
 
     <!-- controles de toque (aparecem só em telas sem teclado) -->
