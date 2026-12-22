@@ -19,6 +19,20 @@ export class HUD {
       last: document.getElementById('last'),
       best: document.getElementById('best'),
       gap: document.getElementById('gap'),
+      delta: document.getElementById('delta'),
+      tower: document.getElementById('tower'),
+      turbo: document.getElementById('turbo'),
+      turboFill: document.querySelector('#turbo i'),
+      turboLabel: document.getElementById('turbo-label'),
+      draft: document.getElementById('draft'),
+      notice: document.getElementById('notice'),
+      help: document.getElementById('help'),
+      pause: document.getElementById('pause'),
+      resumeBtn: document.getElementById('p-resume'),
+      restartBtn: document.getElementById('p-restart'),
+      menuBtn: document.getElementById('p-menu'),
+      diffOpts: document.getElementById('diff-opts'),
+      records: document.getElementById('records'),
       speed: document.getElementById('speed-value'),
       center: document.getElementById('center'),
       centerBig: document.getElementById('center-big'),
@@ -40,10 +54,12 @@ export class HUD {
       warnR: document.getElementById('warn-r'),
     };
 
-    this.canvas = document.getElementById('minimap');
-    this.ctx = this.canvas.getContext('2d');
-    this.tacho = document.getElementById('tacho');
-    this.tctx = this.tacho.getContext('2d');
+    this.map = this.sharpCanvas('minimap', 228, 136);
+    this.tacho = this.sharpCanvas('tacho', 260, 150);
+    this.ctx = this.map.ctx;
+    this.tctx = this.tacho.ctx;
+    this.drawT = 0;
+    this.towerT = 0;
 
     this.portraits = new Map();
     this.trackPath = null;
@@ -51,12 +67,30 @@ export class HUD {
     this.buildMinimapPath();
   }
 
+  /** Canvas desenhado na densidade da tela, para não borrar em monitor HiDPI. */
+  sharpCanvas(id, width, height) {
+    const el = document.getElementById(id);
+    const k = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+    el.width = Math.round(width * k);
+    el.height = Math.round(height * k);
+    const ctx = el.getContext('2d');
+    ctx.scale(k, k);
+    return { width, height, ctx };
+  }
+
+  /** Escreve no DOM só quando muda: evita recalcular layout a cada quadro. */
+  text(el, value) {
+    if (el._v === value) return;
+    el._v = value;
+    el.textContent = value;
+  }
+
   setPortraits(map) { this.portraits = map || new Map(); }
 
   /* ---------------- minimapa ---------------- */
 
   buildMinimapPath() {
-    const w = this.canvas.width, h = this.canvas.height;
+    const w = this.map.width, h = this.map.height;
     const spanX = TRACK.halfExtentX + TRACK.wallLat;
     const spanZ = TRACK.halfExtentZ + TRACK.wallLat;
     this.scale = Math.min((w - 16) / (spanX * 2), (h - 16) / (spanZ * 2));
@@ -76,7 +110,7 @@ export class HUD {
 
   drawMinimap(cars, player, leader) {
     const g = this.ctx;
-    const w = this.canvas.width, h = this.canvas.height;
+    const w = this.map.width, h = this.map.height;
     g.clearRect(0, 0, w, h);
 
     g.lineJoin = g.lineCap = 'round';
@@ -142,7 +176,7 @@ export class HUD {
 
   /* ---------------- tacômetro ---------------- */
 
-  drawTacho(ratio, redline) {
+  drawTacho(ratio, gear, rpm) {
     const g = this.tctx;
     const w = this.tacho.width, h = this.tacho.height;
     g.clearRect(0, 0, w, h);
@@ -190,32 +224,33 @@ export class HUD {
       g.stroke();
     }
 
-    // shift light: acende quando o carro está no limite
-    const lit = ratio > 0.9;
-    for (let i = 0; i < 3; i++) {
-      const a = ang(0.5 + (i - 1) * 0.085);
-      const x = cx + Math.cos(a) * (r - 30);
-      const y = cy + Math.sin(a) * (r - 30);
+    // luzes de troca: acendem com o giro, da esquerda para a direita
+    for (let i = 0; i < 7; i++) {
+      const a = ang(0.5 + (i - 3) * 0.062);
+      const on = rpm > 0.62 + i * 0.05;
       g.beginPath();
-      g.arc(x, y, 4, 0, Math.PI * 2);
-      g.fillStyle = lit && (redline || i < 2)
-        ? (redline ? '#ff4a3d' : '#ffd23d')
-        : 'rgba(255,255,255,0.12)';
+      g.arc(cx + Math.cos(a) * (r - 24), cy + Math.sin(a) * (r - 24), 3.4, 0, Math.PI * 2);
+      g.fillStyle = !on ? 'rgba(255,255,255,0.12)' : i > 4 ? '#ff4a3d' : i > 2 ? '#ffd23d' : '#3ddc84';
       g.fill();
     }
+
+    g.fillStyle = '#ffd75e';
+    g.font = '800 21px Consolas, monospace';
+    g.textAlign = 'center';
+    g.fillText(gear, cx, cy - r + 53);
   }
 
   /* ---------------- estado por frame ---------------- */
 
-  update(st) {
+  update(st, dt = 0.016) {
     const e = this.el;
-    e.lap.textContent = `${st.lap}/${st.laps}`;
-    e.pos.textContent = `${st.pos}/${st.total}`;
-    e.time.textContent = formatTime(st.time);
-    e.last.textContent = formatTime(st.last);
-    e.best.textContent = formatTime(st.best);
-    e.gap.textContent = st.gap;
-    e.speed.textContent = Math.round(st.speedKmh);
+    this.text(e.lap, `${st.lap}/${st.laps}`);
+    this.text(e.pos, `${st.pos}/${st.total}`);
+    this.text(e.time, formatTime(st.time));
+    this.text(e.last, formatTime(st.last));
+    this.text(e.best, formatTime(st.best));
+    this.text(e.gap, st.gap);
+    this.text(e.speed, String(Math.round(st.speedKmh)));
 
     // gap: verde quando você encosta, vermelho quando abre
     e.gap.classList.toggle('good', st.gapClosing === true);
@@ -224,14 +259,56 @@ export class HUD {
     e.last.classList.toggle('purple', !!st.lastIsOverallBest);
     e.last.classList.toggle('good', !st.lastIsOverallBest && !!st.lastIsPersonalBest);
 
-    this.drawTacho(Math.max(0, Math.min(1, st.speedRatio)), st.speedRatio > 0.96);
-    this.drawMinimap(st.cars, st.player, st.leader);
+    // delta contra a sua melhor volta, no mesmo ponto da pista
+    this.text(e.delta, st.delta == null ? '--' : `${st.delta >= 0 ? '+' : '-'}${Math.abs(st.delta).toFixed(2)}`);
+    e.delta.classList.toggle('good', st.delta != null && st.delta < -0.005);
+    e.delta.classList.toggle('bad', st.delta != null && st.delta > 0.005);
+
+    e.turboFill.style.transform = `scaleX(${st.turbo.toFixed(3)})`;
+    e.turbo.classList.toggle('low', st.turbo < 0.12);
+    e.turboLabel.classList.toggle('on', st.boosting);
+    e.draft.classList.toggle('on', st.draft > 0.25);
+
+    // os canvas não precisam de mais que ~30 quadros por segundo
+    this.drawT -= dt;
+    if (this.drawT <= 0) {
+      this.drawT = 1 / 31;
+      this.drawTacho(Math.max(0, Math.min(1, st.speedRatio)), st.gear, st.rpm);
+      this.drawMinimap(st.cars, st.player, st.order[0]);
+    }
+    this.towerT -= dt;
+    if (this.towerT <= 0) {
+      this.towerT = 0.25;
+      this.drawTower(st.order, st.player, st.gapTo);
+    }
 
     // vinheta e avisos laterais
-    const v = Math.max(0, (st.speedRatio - 0.42) / 0.58);
-    e.vignette.style.opacity = (v * v * 0.85).toFixed(3);
+    const v = Math.max(0, (st.speedRatio - 0.5) / 0.5);
+    e.vignette.style.opacity = Math.min(0.7, v * v * 0.5).toFixed(2);
     e.warnL.style.opacity = (st.nearLeft ?? 0).toFixed(2);
     e.warnR.style.opacity = (st.nearRight ?? 0).toFixed(2);
+  }
+
+  /** Torre de posições: nome e distância até você, atualizada 4×/s. */
+  drawTower(order, player, gapTo) {
+    const box = this.el.tower;
+    while (box.children.length < order.length) {
+      const li = document.createElement('li');
+      li.append(document.createElement('i'), document.createElement('b'), document.createElement('span'));
+      box.appendChild(li);
+    }
+    order.forEach((c, i) => {
+      const li = box.children[i];
+      const [dot, name, gap] = li.children;
+      if (li._car !== c || li._name !== c.name) {
+        li._car = c;
+        li._name = c.name;
+        dot.style.background = hex(c.color);
+        name.textContent = c.name;
+        li.classList.toggle('me', c === player);
+      }
+      this.text(gap, c === player ? '' : gapTo(c));
+    });
   }
 
   clearEffects() {
@@ -258,6 +335,26 @@ export class HUD {
   hideCenter() {
     this.el.center.classList.add('hidden');
     this.centerText = null;
+  }
+
+  /** Aviso fixo enquanto a condição durar (contramão). */
+  setNotice(text) {
+    this.el.notice.classList.toggle('hidden', !text);
+    if (text) this.text(this.el.notice, text);
+  }
+
+  /** A legenda de teclas aparece na largada e depois sai da frente. */
+  showHelp(on) { this.el.help.classList.toggle('gone', !on); }
+
+  showPause(on) {
+    this.el.pause.classList.toggle('hidden', !on);
+    if (on) this.el.resumeBtn.focus({ preventScroll: true });
+  }
+
+  onPauseMenu({ resume, restart, menu }) {
+    this.el.resumeBtn.addEventListener('click', resume);
+    this.el.restartBtn.addEventListener('click', restart);
+    this.el.menuBtn.addEventListener('click', menu);
   }
 
   /** Aviso efêmero no topo: ultrapassagem, melhor volta, última volta… */
@@ -320,23 +417,42 @@ export class HUD {
     }
   }
 
-  /** Botões de tamanho da corrida (número de voltas). */
-  buildLapsPicker(options, selected, onPick) {
-    const box = this.el.lapsOpts;
+  /** Grupo de botões de escolha única: `options` é [{ value, big?, label }]. */
+  buildOptions(box, options, selected, onPick) {
     box.replaceChildren();
-    for (const n of options) {
+    for (const { value, big, label } of options) {
       const b = document.createElement('button');
-      b.className = 'laps-btn' + (n === selected ? ' sel' : '');
-      b.innerHTML = `<span class="n">${n}</span><span class="t">VOLTAS</span>`;
-      b.setAttribute('aria-label', `corrida de ${n} voltas`);
+      b.className = 'opt-btn' + (value === selected ? ' sel' : '');
+      b.setAttribute('aria-pressed', String(value === selected));
+      if (big != null) {
+        const n = document.createElement('span');
+        n.className = 'n';
+        n.textContent = big;
+        b.appendChild(n);
+      }
+      const t = document.createElement('span');
+      t.className = 't';
+      t.textContent = label;
+      b.appendChild(t);
       b.addEventListener('click', () => {
-        for (const c of box.children) c.classList.remove('sel');
+        for (const c of box.children) { c.classList.remove('sel'); c.setAttribute('aria-pressed', 'false'); }
         b.classList.add('sel');
-        onPick(n);
+        b.setAttribute('aria-pressed', 'true');
+        onPick(value);
       });
       box.appendChild(b);
     }
   }
+
+  buildLapsPicker(options, selected, onPick) {
+    this.buildOptions(this.el.lapsOpts, options.map((n) => ({ value: n, big: n, label: 'voltas' })), selected, onPick);
+  }
+
+  buildDifficultyPicker(options, selected, onPick) {
+    this.buildOptions(this.el.diffOpts, options.map((d) => ({ value: d.id, label: d.name })), selected, onPick);
+  }
+
+  setRecords(text) { this.el.records.textContent = text; }
 
   /** Troca só o subtítulo, sem remontar a tela. */
   setSubtitle(text) { this.el.screenSub.textContent = text; }
@@ -354,6 +470,9 @@ export class HUD {
     document.body.classList.add('no-hud');
     this.clearToasts();
     this.clearEffects();
+    this.setNotice(null);
+    this.showPause(false);
+    e.screen.scrollTop = 0;
 
     if (!rows) {
       e.pick.classList.remove('hidden');

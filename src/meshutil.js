@@ -2,9 +2,36 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
+ * Materiais compartilhados por todos os karts: a cor vai nos vértices, então
+ * pintura, faixas, banco, olhos e focinho cabem em dois lotes em vez de sete.
+ * Um material entra no lote marcando `userData.batch`.
+ */
+export const BATCH = {
+  gloss: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.25 }),
+  matte: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.06 }),
+};
+for (const m of Object.values(BATCH)) m.userData.shared = true;
+
+function paint(geo, color) {
+  const n = geo.attributes.position.count;
+  const c = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) color.toArray(c, i * 3);
+  geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+}
+
+/** Descarta geometrias e materiais de uma árvore, poupando os compartilhados. */
+export function disposeTree(root) {
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.geometry?.dispose();
+    if (!o.material?.userData.shared) o.material?.dispose();
+  });
+}
+
+/**
  * Achata a árvore de um objeto: tudo que não se move vira um único mesh por
  * material. Um kart montado peça a peça custa ~35 draw calls (×10 karts, ×2
- * pelo passe de sombra); depois disto ficam ~8. Marque `userData.dynamic` no
+ * pelo passe de sombra); depois disto ficam ~7. Marque `userData.dynamic` no
  * que precisa continuar articulado ou transparente.
  */
 export function flattenByMaterial(root) {
@@ -21,8 +48,11 @@ export function flattenByMaterial(root) {
     // inteiro quando as geometrias divergem nisso — as peças sumiam do kart
     if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
     g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(toLocal, o.matrixWorld));
-    if (!buckets.has(o.material)) buckets.set(o.material, []);
-    buckets.get(o.material).push({ g, cast: o.castShadow, receive: o.receiveShadow });
+    const shared = BATCH[o.material.userData.batch];
+    if (shared) paint(g, o.material.color);
+    const mat = shared ?? o.material;
+    if (!buckets.has(mat)) buckets.set(mat, []);
+    buckets.get(mat).push({ g, cast: o.castShadow, receive: o.receiveShadow });
     drop.push(o);
   });
 

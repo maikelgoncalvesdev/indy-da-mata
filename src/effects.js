@@ -204,7 +204,18 @@ export class Effects {
 
     scene.add(this.smoke.points, this.sparks.points, this.skids.mesh);
 
+    this.setViewport(window.innerHeight, 1);
     this.lastWheel = new Map(); // última posição das rodas traseiras, por carro
+  }
+
+  /**
+   * gl_PointSize é em pixels do framebuffer: sem acompanhar a altura e a
+   * densidade da tela, a fumaça encolhia em monitores de alta resolução.
+   */
+  setViewport(height, pixelRatio) {
+    const k = (height * pixelRatio) / 720;
+    this.smoke.points.material.uniforms.uScale.value = 420 * k;
+    this.sparks.points.material.uniforms.uScale.value = 130 * k;
   }
 
   reset() {
@@ -260,14 +271,14 @@ export class Effects {
   update(dt, camera) {
     for (const car of this.cars) {
       // longe da câmera não vale gastar partículas do pool nem marcas no chão
-      if (Math.hypot(car.x - camera.position.x, car.z - camera.position.z) > 150) {
+      if (Math.hypot(car.rx - camera.position.x, car.rz - camera.position.z) > 150) {
         this.lastWheel.get(car)?.splice(4, 1, false);
         continue;
       }
       const v = Math.abs(car.speed);
       const dirX = car.dirX, dirZ = car.dirZ;
       const rx = dirZ, rz = -dirX;               // vetor "direita" do carro
-      const slipping = car.handbrake ? 1 : Math.max(0, (car.slip ?? 0) - 0.22) * 1.6;
+      const slipping = car.handbrake ? 1 : Math.max(0, car.slip - 0.25);
       const dusty = car.offTrack && v > 6;
 
       let prev = this.lastWheel.get(car);
@@ -275,8 +286,8 @@ export class Effects {
 
       for (let s = 0; s < 2; s++) {
         const side = s === 0 ? 0.92 : -0.92;
-        const wx = car.x + dirX * -1.2 + rx * side;
-        const wz = car.z + dirZ * -1.2 + rz * side;
+        const wx = car.rx + dirX * -1.2 + rx * side;
+        const wz = car.rz + dirZ * -1.2 + rz * side;
 
         if ((slipping > 0.05 || dusty) && v > 4) {
           if (prev[4]) {
@@ -296,6 +307,16 @@ export class Effects {
               size: 0.7 + Math.random() * 0.5, grow: 2.8,
               life: 0.65 + Math.random() * 0.55, drag: 1.5,
               alpha: dusty ? 0.5 : 0.42,
+            });
+          }
+          // tufos arrancados do gramado
+          if (dusty && Math.random() < 14 * dt) {
+            this.smoke.spawn({
+              x: wx, y: 0.2, z: wz,
+              vx: -dirX * v * 0.2 + (Math.random() - 0.5) * 5, vy: 3 + Math.random() * 4,
+              vz: -dirZ * v * 0.2 + (Math.random() - 0.5) * 5,
+              r: 0.16, g: 0.3, b: 0.1, size: 0.22 + Math.random() * 0.2,
+              life: 0.5 + Math.random() * 0.4, drag: 0.6, gravity: -16, alpha: 1,
             });
           }
         }

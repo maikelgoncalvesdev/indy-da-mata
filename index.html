@@ -2,21 +2,44 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1016">
+<meta name="description" content="Corrida 3D em oval com pilotos da fauna brasileira, feita em three.js.">
 <title>Indy — 3D</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Crect width='8' height='8' fill='%23f2f2f2'/%3E%3Cg fill='%23101010'%3E%3Crect x='0' y='0' width='2' height='2'/%3E%3Crect x='4' y='0' width='2' height='2'/%3E%3Crect x='2' y='2' width='2' height='2'/%3E%3Crect x='6' y='2' width='2' height='2'/%3E%3Crect x='0' y='4' width='2' height='2'/%3E%3Crect x='4' y='4' width='2' height='2'/%3E%3Crect x='2' y='6' width='2' height='2'/%3E%3Crect x='6' y='6' width='2' height='2'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/style.css">
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
   }
 }
 </script>
 </head>
 <body>
   <div id="app"></div>
+
+  <!-- some quando o jogo monta; se algo falhar, vira a mensagem de erro -->
+  <div id="boot"><b>INDY</b><span id="boot-msg">preparando a pista…</span></div>
+  <script>
+    // script clássico de propósito: roda mesmo se os módulos não carregarem
+    (function () {
+      var fail = function (msg) {
+        var b = document.getElementById('boot'), m = document.getElementById('boot-msg');
+        if (b && m) { b.className = 'error'; m.textContent = msg; }
+      };
+      if (location.protocol === 'file:') {
+        fail('Abra pelo servidor: rode "node serve.mjs" e acesse http://localhost:5173');
+      }
+      addEventListener('error', function (ev) {
+        if (window.__indyReady) return;
+        fail(ev.target && ev.target.tagName === 'SCRIPT'
+          ? 'Não foi possível carregar o jogo. O three.js vem da internet: verifique a conexão e recarregue.'
+          : 'O jogo não conseguiu iniciar: ' + (ev.message || 'erro desconhecido'));
+      }, true);
+    })();
+  </script>
 
   <!-- vinheta que fecha com a velocidade: sensação de túnel em alta -->
   <div id="vignette"></div>
@@ -26,30 +49,38 @@
       <div class="row"><span class="label">VOLTA</span><span id="lap" class="value">1/3</span></div>
       <div class="row"><span class="label">POS</span><span id="pos" class="value">1/10</span></div>
       <div class="row"><span class="label">GAP</span><span id="gap" class="value">--</span></div>
+      <ol id="tower" aria-label="classificação ao vivo"></ol>
     </div>
 
     <div class="panel panel-tr">
       <div class="row"><span class="label">TEMPO</span><span id="time" class="value">0:00.00</span></div>
       <div class="row"><span class="label">ÚLTIMA</span><span id="last" class="value">--:--.--</span></div>
       <div class="row"><span class="label">MELHOR</span><span id="best" class="value">--:--.--</span></div>
+      <div class="row"><span class="label">DELTA</span><span id="delta" class="value">--</span></div>
     </div>
 
     <div class="panel panel-bl">
       <div id="tacho-wrap">
-        <canvas id="tacho" width="260" height="150"></canvas>
+        <canvas id="tacho"></canvas>
         <div id="speed"><span id="speed-value">0</span><span class="unit">km/h</span></div>
+      </div>
+      <div id="turbo-row">
+        <span id="draft" class="chip">VÁCUO</span>
+        <div id="turbo"><i></i></div>
+        <span id="turbo-label" class="chip">TURBO</span>
       </div>
     </div>
 
     <div class="panel panel-br">
-      <canvas id="minimap" width="228" height="136"></canvas>
+      <canvas id="minimap"></canvas>
     </div>
 
     <!-- avisos de rival ao lado: informação de sobrevivência num oval -->
     <div id="warn-l" class="warn"></div>
     <div id="warn-r" class="warn"></div>
 
-    <div id="toasts"></div>
+    <div id="notice" class="hidden" role="status"></div>
+    <div id="toasts" aria-live="polite"></div>
 
     <div id="center" class="hidden"><div id="center-big"></div><div id="center-sub"></div></div>
 
@@ -61,27 +92,39 @@
       <div id="pick">
         <p class="section-label">ESCOLHA SEU PILOTO</p>
         <div id="pick-grid"></div>
-        <p class="section-label laps-label">TAMANHO DA CORRIDA</p>
-        <div id="laps-opts"></div>
+        <div id="race-opts">
+          <div>
+            <p class="section-label">VOLTAS</p>
+            <div id="laps-opts" class="opts"></div>
+          </div>
+          <div>
+            <p class="section-label">DIFICULDADE</p>
+            <div id="diff-opts" class="opts"></div>
+          </div>
+        </div>
+        <p id="records"></p>
       </div>
 
       <div id="podium" class="hidden"></div>
       <table id="standings" class="hidden"></table>
 
-      <details id="controls-box" open>
+      <details id="controls-box">
         <summary>Controles</summary>
         <div id="controls">
           <div><kbd>↑</kbd><kbd>W</kbd><span>acelerar</span></div>
           <div><kbd>↓</kbd><kbd>S</kbd><span>frear / ré</span></div>
           <div><kbd>←</kbd><kbd>→</kbd><span>dirigir</span></div>
+          <div><kbd>X</kbd><kbd>E</kbd><span>turbo</span></div>
           <div><kbd>Espaço</kbd><span>freio de mão</span></div>
-          <div><kbd>C</kbd><span>trocar câmera</span></div>
-          <div><kbd>M</kbd><span>ligar/desligar som</span></div>
-          <div><kbd>H</kbd><span>mostrar/ocultar HUD</span></div>
-          <div><kbd>G</kbd><span>gráficos: rápido/médio/alto</span></div>
-          <div><kbd>R</kbd><span>reiniciar a prova</span></div>
-          <div><kbd>Enter</kbd><span>pausar / continuar</span></div>
+          <div><kbd>B</kbd><span>olhar para trás</span></div>
+          <div><kbd>C</kbd><span>câmera</span></div>
+          <div><kbd>M</kbd><span>som</span></div>
+          <div><kbd>H</kbd><span>painéis</span></div>
+          <div><kbd>G</kbd><span>gráficos</span></div>
+          <div><kbd>R</kbd><span>reiniciar</span></div>
+          <div><kbd>Esc</kbd><span>pausar</span></div>
         </div>
+        <p class="pad-hint">Controle: RT acelera · LT freia · A turbo · B freio de mão · X olha para trás · Y câmera · Start pausa</p>
       </details>
 
       <div id="screen-actions">
@@ -91,6 +134,13 @@
       <p class="hint"><kbd>Enter</kbd> ou <kbd>R</kbd> para largar</p>
     </div>
 
+    <div id="pause" class="hidden" role="dialog" aria-label="jogo pausado">
+      <h2>PAUSADO</h2>
+      <button id="p-resume" class="primary">CONTINUAR</button>
+      <button id="p-restart" class="ghost">REINICIAR A PROVA</button>
+      <button id="p-menu" class="ghost">VOLTAR AO MENU</button>
+    </div>
+
     <!-- controles de toque (aparecem só em telas sem teclado) -->
     <div id="touch" class="hidden">
       <div class="tpad tpad-l">
@@ -98,16 +148,16 @@
         <button class="tbtn" id="t-right" aria-label="direita">▶</button>
       </div>
       <div class="tpad tpad-r">
+        <button class="tbtn tbtn-boost" id="t-boost" aria-label="turbo">TURBO</button>
         <button class="tbtn tbtn-brake" id="t-brake" aria-label="frear">FREIO</button>
         <button class="tbtn tbtn-gas" id="t-gas" aria-label="acelerar">GÁS</button>
       </div>
+      <button id="t-pause" aria-label="pausar">❚❚</button>
     </div>
 
     <div id="help">
-      <kbd>↑</kbd>/<kbd>W</kbd> acelera &nbsp; <kbd>↓</kbd>/<kbd>S</kbd> freia/ré &nbsp;
-      <kbd>←</kbd><kbd>→</kbd> dirige &nbsp; <kbd>Espaço</kbd> freio de mão &nbsp;
-      <kbd>C</kbd> câmera &nbsp; <kbd>M</kbd> som &nbsp; <kbd>H</kbd> HUD &nbsp;
-      <kbd>G</kbd> gráficos &nbsp; <kbd>R</kbd> reinicia &nbsp; <kbd>Enter</kbd> pausa
+      <kbd>↑</kbd> acelera &nbsp; <kbd>↓</kbd> freia &nbsp; <kbd>←</kbd><kbd>→</kbd> dirige &nbsp;
+      <kbd>X</kbd> turbo &nbsp; <kbd>B</kbd> olha para trás &nbsp; <kbd>C</kbd> câmera &nbsp; <kbd>Esc</kbd> pausa
     </div>
   </div>
 

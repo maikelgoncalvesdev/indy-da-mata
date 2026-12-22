@@ -13,7 +13,8 @@ export const TRACK = {
   radius: 125,        // raio das 4 curvas de 90° (m)
   width: 26,          // largura do asfalto (m)
   apron: 7,           // faixa de grama entre o asfalto e o muro (m)
-  wallHeight: 3.4,
+  wallHeight: 1.35,
+  fenceHeight: 5.2,   // topo do alambrado sobre o muro externo (m)
 };
 TRACK.halfWidth = TRACK.width / 2;
 TRACK.wallLat = TRACK.halfWidth + TRACK.apron;
@@ -149,20 +150,6 @@ export function curvatureAt(u) {
 }
 
 /**
- * Curvatura suavizada numa janela de ±`span` metros. A curvatura crua é um
- * degrau (0 na reta, 1/R na curva); a versão suave antecipa a entrada e
- * prolonga a saída, que é como a linha de corrida real se comporta.
- */
-export function smoothCurvature(u, span = 70) {
-  const step = 7;
-  const n = Math.round(span / step);
-  const du = step / PERIMETER;
-  let acc = 0;
-  for (let i = -n; i <= n; i++) acc += curvatureAt(u + i * du);
-  return acc / (2 * n + 1);
-}
-
-/**
  * Pit lane: uma bifurcação da pista principal, no interior do front stretch,
  * com a MESMA largura dela. Distâncias em metros a partir da linha de chegada
  * (negativo = antes dela). Nas duas pontas as pistas se tocam — é por ali que
@@ -220,16 +207,96 @@ export function pitDivided(m) {
   return m >= PIT.wallStart && m <= PIT.wallEnd;
 }
 
+/* ------------------------------------------------------------------ */
+/* Linha de corrida                                                    */
+/* ------------------------------------------------------------------ */
+
+const LINE_N = 512;                          // ~4 m entre amostras
+const LINE_LIMIT = TRACK.halfWidth - 2.6;    // folga até a zebra
+
 /**
- * Deslocamento lateral da linha de corrida ideal em u: por fora nas retas,
- * por dentro nas curvas. É o traçado que o "groove" desenha no asfalto e que
- * ensina a linha ao jogador sem precisar de tutorial.
+ * Linha de curvatura mínima: relaxa os deslocamentos laterais até a soma das
+ * curvaturas ao quadrado parar de cair, sem sair do asfalto. Resolve primeiro
+ * numa malha grossa e refina, senão as ondas longas (abrir na reta para entrar
+ * na curva) levariam milhares de iterações para aparecer.
  */
-export function racingLineLat(u) {
-  const t = Math.min(1, smoothCurvature(u) * R); // 0 na reta, 1 no meio da curva
-  const outside = -TRACK.halfWidth * 0.30;
-  const inside = TRACK.halfWidth * 0.42;
-  return outside + (inside - outside) * t;
+function solveRacingLine() {
+  let n = 32;
+  let lat = new Float64Array(n);
+  for (;;) {
+    const base = Array.from({ length: n }, (_, i) => sample(i / n, 0, {}));
+    const X = new Float64Array(n), Z = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      X[i] = base[i].x + base[i].nx * lat[i];
+      Z[i] = base[i].z + base[i].nz * lat[i];
+    }
+    for (let it = 0; it < 500; it++) {
+      for (let i = 0; i < n; i++) {
+        const a = (i + n - 2) % n, b = (i + n - 1) % n, c = (i + 1) % n, d = (i + 2) % n;
+        // ponto que anula a quarta diferença (mínimo local da energia de flexão)
+        const tx = (4 * (X[b] + X[c]) - X[a] - X[d]) / 6;
+        const tz = (4 * (Z[b] + Z[c]) - Z[a] - Z[d]) / 6;
+        const p = base[i];
+        const want = (tx - p.x) * p.nx + (tz - p.z) * p.nz;
+        lat[i] = Math.max(-LINE_LIMIT, Math.min(LINE_LIMIT, want));
+        X[i] = p.x + p.nx * lat[i];
+        Z[i] = p.z + p.nz * lat[i];
+      }
+    }
+    if (n >= LINE_N) break;
+    const fine = new Float64Array(n * 2);
+    for (let i = 0; i < n; i++) {
+      fine[i * 2] = lat[i];
+      fine[i * 2 + 1] = (lat[i] + lat[(i + 1) % n]) / 2;
+    }
+    lat = fine;
+    n *= 2;
+  }
+
+  // curvatura da linha pronta, medida em três pontos afastados ~12 m
+  const kappa = new Float64Array(n);
+  const P = Array.from(lat, (l, i) => sample(i / n, l, {}));
+  for (let i = 0; i < n; i++) {
+    const a = P[(i + n - 3) % n], b = P[i], c = P[(i + 3) % n];
+    const ab = Math.hypot(b.x - a.x, b.z - a.z), bc = Math.hypot(c.x - b.x, c.z - b.z);
+    const ca = Math.hypot(a.x - c.x, a.z - c.z);
+    const cross = Math.abs((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x));
+    kappa[i] = (2 * cross) / (ab * bc * ca);
+  }
+  return { lat, kappa };
+}
+
+const LINE = solveRacingLine();
+
+function lerpLine(arr, u) {
+  const f = (((u % 1) + 1) % 1) * LINE_N;
+  const i = Math.floor(f) % LINE_N;
+  return arr[i] + (arr[(i + 1) % LINE_N] - arr[i]) * (f - Math.floor(f));
+}
+
+/**
+ * Deslocamento lateral da linha ideal em u: abre na reta, tangencia por dentro
+ * e abre de novo. O "groove" do asfalto e a CPU usam esta mesma função, então
+ * seguir a faixa escura é mesmo o traçado mais rápido.
+ */
+export function racingLineLat(u) { return lerpLine(LINE.lat, u); }
+
+/** Curvatura (1/raio) da linha ideal em u. */
+export function racingLineCurvature(u) { return lerpLine(LINE.kappa, u); }
+
+/**
+ * Velocidade máxima da linha em cada ponto para uma aceleração lateral
+ * `latAccel`, já contando a distância de frenagem até a próxima curva.
+ */
+export function speedProfile(latAccel, brake, top) {
+  const v = new Float64Array(LINE_N);
+  const ds = PERIMETER / LINE_N;
+  for (let i = 0; i < LINE_N; i++) v[i] = Math.min(top, Math.sqrt(latAccel / Math.max(1e-6, LINE.kappa[i])));
+  for (let k = 2 * LINE_N - 1; k >= 0; k--) { // duas passadas: a frenagem cruza a linha de chegada
+    const i = k % LINE_N, j = (i + 1) % LINE_N;
+    v[i] = Math.min(v[i], Math.sqrt(v[j] * v[j] + 2 * brake * ds));
+  }
+  return (u) => lerpLine(v, u);
 }
 
 /* ------------------------------------------------------------------ */
@@ -279,59 +346,106 @@ function canvasTexture(w, h, draw, aniso, repeatX = 1) {
 }
 
 export function asphaltTexture(aniso, repeatX) {
-  return canvasTexture(256, 256, (g, w, h) => {
+  return canvasTexture(512, 512, (g, w, h) => {
     g.fillStyle = '#585c63';
     g.fillRect(0, 0, w, h);
     // remendos: retângulos de tom levemente diferente, como asfalto recapeado
-    for (let i = 0; i < 14; i++) {
-      const v = 78 + Math.random() * 20;
-      g.fillStyle = `rgba(${v},${v},${v + 4},0.35)`;
-      g.fillRect(Math.random() * w, Math.random() * h, 20 + Math.random() * 70, 14 + Math.random() * 40);
+    for (let i = 0; i < 9; i++) {
+      const v = 80 + Math.random() * 16;
+      g.fillStyle = `rgba(${v},${v},${v + 4},0.22)`;
+      g.fillRect(Math.random() * w, Math.random() * h, 60 + Math.random() * 180, 30 + Math.random() * 70);
     }
     // granulado
-    for (let i = 0; i < 5000; i++) {
+    for (let i = 0; i < 22000; i++) {
       const v = 74 + Math.random() * 46;
       g.fillStyle = `rgba(${v},${v},${v + 3},${0.25 + Math.random() * 0.3})`;
       g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
     }
-    // trincas finas no sentido da pista
-    g.strokeStyle = 'rgba(40,42,46,0.4)';
+    // emendas entre as faixas de concretagem e trincas discretas: a textura
+    // repete a cada 28 m, então qualquer traço forte vira um padrão visível
+    g.fillStyle = 'rgba(34,36,40,0.5)';
+    for (const y of [0.27, 0.5, 0.73]) g.fillRect(0, h * y, w, 1.5);
+    g.strokeStyle = 'rgba(40,42,46,0.28)';
     g.lineWidth = 1;
-    for (let i = 0; i < 10; i++) {
-      const y = Math.random() * h;
+    for (let i = 0; i < 5; i++) {
+      let x = Math.random() * w * 0.7, y = h * (0.08 + Math.random() * 0.84);
       g.beginPath();
-      g.moveTo(0, y);
-      for (let x = 0; x <= w; x += 16) g.lineTo(x, y + (Math.random() - 0.5) * 5);
+      g.moveTo(x, y);
+      for (let k = 0; k < 7; k++) { x += 8 + Math.random() * 16; y += (Math.random() - 0.5) * 9; g.lineTo(x, y); }
       g.stroke();
     }
     // zebras vermelho/branco nas duas bordas (eixo v = largura da pista)
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 16; i++) {
       g.fillStyle = i % 2 ? '#d9d9d9' : '#c0392b';
-      g.fillRect((i * w) / 8, 0, w / 8, 9);
+      g.fillRect((i * w) / 16, 0, w / 16, 18);
       g.fillStyle = i % 2 ? '#c0392b' : '#d9d9d9';
-      g.fillRect((i * w) / 8, h - 9, w / 8, 9);
+      g.fillRect((i * w) / 16, h - 18, w / 16, 18);
     }
     // faixa branca de borda
     g.fillStyle = '#f2f2f2';
-    g.fillRect(0, 9, w, 7);
-    g.fillRect(0, h - 16, w, 7);
+    g.fillRect(0, 18, w, 9);
+    g.fillRect(0, h - 27, w, 9);
   }, aniso, repeatX);
 }
 
-function wallTexture(aniso, repeatX) {
-  return canvasTexture(128, 64, (g, w, h) => {
-    g.fillStyle = '#cdd0cd';
+/** Patrocinadores de mentira, todos da fauna local. */
+const SPONSORS = [
+  ['PNEUS TATU', '#f5c518', '#15181d'],
+  ['CAFÉ CAPIVARA', '#6b3a1c', '#fff3dc'],
+  ['RÁDIO ARARA', '#1f6fe0', '#ffe25a'],
+  ['ÓLEO ONÇA', '#15181d', '#f0a830'],
+  ['TUCANO TURBO', '#f2f2ee', '#d8322a'],
+  ['REDES PREGUIÇA', '#2f8f5b', '#ffffff'],
+];
+
+/** Muro de concreto com um painel de patrocínio por módulo. */
+function wallTexture(aniso, repeatX, sponsors = true) {
+  return canvasTexture(4096, 128, (g, w, h) => {
+    g.fillStyle = '#d9dbd6';
     g.fillRect(0, 0, w, h);
-    g.fillStyle = 'rgba(0,0,0,0.3)';
-    g.fillRect(0, h - 14, w, 14);      // base suja
-    g.fillStyle = 'rgba(255,255,255,0.35)';
-    g.fillRect(0, 0, w, 5);            // topo claro
-    // marcas de borracha deixadas por quem raspou no muro
-    for (let i = 0; i < 5; i++) {
-      g.fillStyle = `rgba(30,28,30,${0.06 + Math.random() * 0.12})`;
-      g.fillRect(Math.random() * w, h - 30 + Math.random() * 14, 12 + Math.random() * 40, 3 + Math.random() * 6);
+    const n = SPONSORS.length, step = w / n;
+    if (sponsors) {
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      SPONSORS.forEach(([name, bg, fg], i) => {
+        g.fillStyle = bg;
+        g.fillRect(i * step + 10, 16, step - 20, h - 42);
+        g.fillStyle = fg;
+        g.font = '900 62px "Segoe UI", system-ui, sans-serif';
+        g.fillText(name, (i + 0.5) * step, 16 + (h - 42) / 2 + 3, step - 60);
+      });
+    }
+    // juntas entre os módulos, base suja e topo gasto
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    for (let i = 0; i < n * 2; i++) g.fillRect((i * step) / 2, 0, 3, h);
+    const dirt = g.createLinearGradient(0, h - 40, 0, h);
+    dirt.addColorStop(0, 'rgba(20,18,16,0)');
+    dirt.addColorStop(1, 'rgba(20,18,16,0.55)');
+    g.fillStyle = dirt;
+    g.fillRect(0, h - 40, w, 40);
+    // borracha deixada por quem raspou no muro
+    for (let i = 0; i < 46; i++) {
+      g.fillStyle = `rgba(24,22,24,${0.06 + Math.random() * 0.16})`;
+      g.fillRect(Math.random() * w, h * 0.45 + Math.random() * h * 0.3, 40 + Math.random() * 190, 2 + Math.random() * 5);
     }
   }, aniso, repeatX);
+}
+
+/** Malha do alambrado: fios finos sobre fundo transparente. */
+function fenceTexture(aniso, repeatX) {
+  const t = canvasTexture(512, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(205,212,220,0.42)';
+    g.lineWidth = 1.4;
+    for (let i = -h; i < w + h; i += 16) {
+      g.beginPath(); g.moveTo(i, 0); g.lineTo(i + h, h); g.stroke();
+      g.beginPath(); g.moveTo(i + h, 0); g.lineTo(i, h); g.stroke();
+    }
+    g.fillStyle = 'rgba(190,198,206,0.95)'; // cabos de aço e montante
+    for (const y of [2, 62, 126, 190]) g.fillRect(0, y, w, 4);
+    g.fillRect(0, 0, 14, h);
+  }, aniso, repeatX);
+  return t;
 }
 
 /**
@@ -403,7 +517,7 @@ export function buildTrackMeshes(aniso = 4) {
   const road = new THREE.Mesh(
     roadGeometry(SEG, 8),
     new THREE.MeshStandardMaterial({
-      map: asphaltTexture(aniso, Math.round(PERIMETER / 14)),
+      map: asphaltTexture(aniso, Math.round(PERIMETER / 28)),
       vertexColors: true,
       roughness: 0.92, metalness: 0.02,
     })
@@ -426,20 +540,36 @@ export function buildTrackMeshes(aniso = 4) {
   group.add(apronIn);
 
   // muros (externo e interno)
-  const wRepeat = Math.round(PERIMETER / 7);
+  // u negativo: quem olha o muro de dentro da pista o percorre da direita para
+  // a esquerda, e sem isso os letreiros sairiam espelhados
+  const wRepeat = -Math.round(PERIMETER / 72);
   const wallMat = new THREE.MeshStandardMaterial({
-    map: wallTexture(aniso, wRepeat), roughness: 0.7, side: THREE.DoubleSide,
+    map: wallTexture(aniso, wRepeat), roughness: 0.75, side: THREE.DoubleSide,
   });
   const wallOut = new THREE.Mesh(ribbon(-TRACK.wallLat, -TRACK.wallLat, 0, TRACK.wallHeight, SEG, 1), wallMat);
   wallOut.castShadow = wallOut.receiveShadow = true;
   group.add(wallOut);
 
+  // alambrado sobre o muro externo
+  const fence = new THREE.Mesh(
+    ribbon(-TRACK.wallLat, -TRACK.wallLat, TRACK.wallHeight, TRACK.fenceHeight, SEG, 1),
+    new THREE.MeshStandardMaterial({
+      map: fenceTexture(aniso, Math.round(PERIMETER / 8)),
+      transparent: true, depthWrite: false, roughness: 0.6, side: THREE.DoubleSide,
+    })
+  );
+  fence.renderOrder = 1;
+  group.add(fence);
+
+  const wallInMat = new THREE.MeshStandardMaterial({
+    map: wallTexture(aniso, 1, false), roughness: 0.75, side: THREE.DoubleSide,
+  });
   // O muro interno existe só fora da bifurcação; ao longo dela quem separa a
   // pista da pit lane é o muro divisor, montado em scenery.js.
   const capMat = new THREE.MeshStandardMaterial({ color: 0xb9bcb9, roughness: 0.8, side: THREE.DoubleSide });
   const wIn = new THREE.Mesh(
-    ribbon(TRACK.wallLat, TRACK.wallLat, TRACK.wallHeight, 0, restSeg, Math.round(PERIMETER * (uIn - uOut) / 7), uOut, uIn),
-    wallMat
+    ribbon(TRACK.wallLat, TRACK.wallLat, TRACK.wallHeight, 0, restSeg, Math.round(PERIMETER * (uIn - uOut) / 72), uOut, uIn),
+    wallInMat
   );
   wIn.castShadow = wIn.receiveShadow = true;
   group.add(wIn);
@@ -457,6 +587,7 @@ export function buildTrackMeshes(aniso = 4) {
     shortRibbon(-lineLen, lineLen, -TRACK.halfWidth, TRACK.halfWidth, 0.035),
     new THREE.MeshStandardMaterial({ map: startLineTexture(aniso), roughness: 0.8 })
   );
+  line.receiveShadow = true;
   group.add(line);
 
   return group;

@@ -12,6 +12,18 @@ html, body {
 
 #app, #app canvas { display: block; width: 100%; height: 100%; }
 
+/* ---- abertura / erro de carga ------------------------------------- */
+#boot {
+  position: fixed; inset: 0; z-index: 10;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  padding: 24px; text-align: center;
+  background: #0b1016; color: #b9c9dc; font-size: 15px;
+  transition: opacity .4s;
+}
+#boot b { font-size: 54px; font-weight: 900; letter-spacing: 10px; color: #ffd75e; }
+#boot.done { opacity: 0; pointer-events: none; }
+#boot.error span { color: #ff9d95; max-width: 52ch; line-height: 1.5; user-select: text; }
+
 /* ---- vinheta de velocidade -------------------------------------- */
 #vignette {
   position: fixed; inset: 0;
@@ -31,12 +43,11 @@ html, body {
 
 .panel {
   position: absolute;
-  background: rgba(6, 10, 16, 0.72);
-  border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(6, 10, 16, 0.78);
+  border: 1px solid rgba(255,255,255,0.12);
   border-radius: 12px;
   padding: 10px 14px;
-  backdrop-filter: blur(8px);
-  box-shadow: 0 6px 24px rgba(0,0,0,.35);
+  /* sem backdrop-filter: por cima do canvas ele refaz o desfoque a cada quadro */
 }
 
 .panel-tl { top: 16px; left: 16px; min-width: 168px; }
@@ -53,15 +64,43 @@ html, body {
 .value.good { color: #45e07f; }
 .value.bad { color: #ff6a5e; }
 .value.purple { color: #cf8cff; }
-.value.flash { animation: valflash .5s ease-out; }
-@keyframes valflash {
-  0% { transform: scale(1.28); text-shadow: 0 0 18px currentColor; }
-  100% { transform: scale(1); text-shadow: none; }
+
+/* ---- torre de posições -------------------------------------------- */
+#tower {
+  list-style: none; counter-reset: pos;
+  margin-top: 8px; padding-top: 7px;
+  border-top: 1px solid rgba(255,255,255,.12);
+  font-size: 12px; line-height: 1.55;
+}
+#tower li { counter-increment: pos; display: flex; align-items: center; gap: 7px; color: #cfdcea; }
+#tower li::before { content: counter(pos); width: 15px; text-align: right; color: #93a8c0; }
+#tower i { width: 4px; height: 12px; border-radius: 2px; }
+#tower b { flex: 1; font-weight: 600; }
+#tower span { font-family: "Consolas", monospace; color: #93a8c0; }
+#tower li.me, #tower li.me::before { color: #ffd54a; }
+#tower li.me b { font-weight: 800; }
+
+/* ---- turbo e vácuo ------------------------------------------------- */
+#turbo-row { display: flex; align-items: center; gap: 9px; padding: 0 2px 8px; margin-top: -12px; }
+#turbo { flex: 1; height: 9px; border-radius: 5px; overflow: hidden; background: rgba(255,255,255,.13); }
+#turbo i {
+  display: block; height: 100%; transform-origin: left; transform: scaleX(0);
+  background: linear-gradient(90deg, #2aa9ff, #7be0ff);
+}
+#turbo.low i { background: #ff6a5e; }
+.chip { font-size: 10px; font-weight: 700; letter-spacing: 1.5px; color: rgba(182,199,220,.5); }
+#draft.on { color: #7bf0a8; text-shadow: 0 0 10px rgba(69,224,127,.7); }
+#turbo-label.on { color: #7be0ff; text-shadow: 0 0 10px rgba(42,169,255,.9); }
+
+#notice {
+  position: absolute; top: 30%; left: 50%; transform: translateX(-50%);
+  padding: 10px 28px; border-radius: 10px;
+  background: #d8322a; font-size: 24px; font-weight: 900; letter-spacing: 4px;
 }
 
 /* ---- tacômetro + velocidade -------------------------------------- */
 #tacho-wrap { position: relative; width: 260px; height: 150px; }
-#tacho { display: block; }
+#tacho { display: block; width: 260px; height: 150px; }
 #speed {
   position: absolute; left: 0; right: 0; bottom: 26px;
   display: flex; align-items: baseline; justify-content: center; gap: 5px;
@@ -73,22 +112,22 @@ html, body {
 }
 #speed .unit { font-size: 13px; color: #b6c7dc; letter-spacing: 1px; }
 
-#minimap { display: block; }
+#minimap { display: block; width: 228px; height: 136px; }
 
 /* ---- avisos de rival ao lado ------------------------------------- */
 .warn {
-  position: absolute; top: 50%; width: 56px; height: 170px;
+  position: absolute; top: 50%; width: 44px; height: 320px;
   transform: translateY(-50%);
   opacity: 0;
   transition: opacity .1s linear;
 }
 #warn-l {
   left: 0;
-  background: linear-gradient(90deg, rgba(255,60,50,.75), rgba(255,60,50,0));
+  background: radial-gradient(ellipse at 0% 50%, rgba(255,60,50,.8), rgba(255,60,50,0) 70%);
 }
 #warn-r {
   right: 0;
-  background: linear-gradient(270deg, rgba(255,60,50,.75), rgba(255,60,50,0));
+  background: radial-gradient(ellipse at 100% 50%, rgba(255,60,50,.8), rgba(255,60,50,0) 70%);
 }
 
 /* ---- toasts de evento -------------------------------------------- */
@@ -102,7 +141,6 @@ html, body {
   border-radius: 999px;
   background: rgba(6,10,16,0.85);
   border: 1px solid rgba(255,255,255,0.2);
-  backdrop-filter: blur(8px);
   font-size: 15px; font-weight: 700; letter-spacing: 2px;
   white-space: nowrap;
   animation: toastin .22s cubic-bezier(.2,1.5,.4,1);
@@ -151,7 +189,7 @@ html, body {
   -webkit-background-clip: text; background-clip: text;
   -webkit-text-fill-color: transparent;
 }
-#screen-sub { margin-top: -10px; font-size: 14px; letter-spacing: 3px; color: #b9c9dc; }
+#screen-sub { text-align: center; margin-top: -10px; font-size: 14px; letter-spacing: 3px; color: #b9c9dc; }
 
 .section-label {
   font-size: 11px; letter-spacing: 4px; color: #93a8c0;
@@ -186,32 +224,44 @@ html, body {
 }
 .pick-card.sel .nm { color: #ffd75e; }
 
-/* ---- tamanho da corrida ------------------------------------------ */
-.laps-label { margin-top: 18px; }
+/* ---- voltas e dificuldade ---------------------------------------- */
+#race-opts { display: flex; justify-content: center; flex-wrap: wrap; gap: 14px 44px; margin-top: 18px; }
+#race-opts .section-label { margin-bottom: 8px; }
+.opts { display: flex; justify-content: center; gap: 8px; }
 
-#laps-opts { display: flex; justify-content: center; gap: 10px; }
-
-.laps-btn {
+.opt-btn {
   pointer-events: auto; cursor: pointer;
-  min-width: 92px;
-  padding: 9px 16px;
+  display: flex; align-items: baseline; justify-content: center; gap: 6px;
+  min-width: 84px; min-height: 40px; padding: 8px 15px;
   border-radius: 999px;
   background: rgba(255,255,255,0.06);
   border: 2px solid rgba(255,255,255,0.16);
   color: #cfdcea;
-  font: 700 13px/1.35 "Segoe UI", system-ui, sans-serif; letter-spacing: 1px;
+  font: 700 13px/1.3 "Segoe UI", system-ui, sans-serif;
   transition: background .12s, border-color .12s, color .12s;
 }
-.laps-btn .n { display: block; font-size: 20px; letter-spacing: 0; }
-.laps-btn .t { display: block; font-size: 10px; color: #93a8c0; letter-spacing: 2px; }
-.laps-btn:hover { background: rgba(255,255,255,0.12); }
-.laps-btn.sel {
-  border-color: #f5c518;
-  background: rgba(245,197,24,0.14);
-  color: #ffd75e;
-  box-shadow: 0 0 18px rgba(245,197,24,.22);
+.opt-btn .n { font-size: 18px; }
+.opt-btn:hover { background: rgba(255,255,255,0.12); }
+.opt-btn.sel { border-color: #f5c518; background: rgba(245,197,24,0.14); color: #ffd75e; }
+.opt-btn:focus-visible, .pick-card:focus-visible, #pause button:focus-visible,
+#controls-box summary:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+#records { margin-top: 14px; text-align: center; font-size: 13px; color: #b9c9dc; min-height: 1.3em; }
+
+/* ---- pausa --------------------------------------------------------- */
+#pause {
+  position: absolute; inset: 0; pointer-events: auto;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  background: rgba(4,7,12,.72);
 }
-.laps-btn.sel .t { color: #e0bb52; }
+#pause h2 { font-size: 44px; font-weight: 900; letter-spacing: 6px; margin-bottom: 10px; }
+#pause button {
+  width: 270px; padding: 14px; cursor: pointer; border-radius: 10px;
+  font: 700 14px/1 "Segoe UI", system-ui, sans-serif; letter-spacing: 2px;
+}
+#pause .primary { background: #f5c518; color: #0d1116; border: none; }
+#pause .ghost { background: transparent; color: #cfdcea; border: 1px solid rgba(255,255,255,.3); }
+#pause .ghost:hover { background: rgba(255,255,255,.1); }
 
 /* ---- pódio ------------------------------------------------------- */
 #podium { display: flex; align-items: flex-end; gap: 14px; }
@@ -271,11 +321,13 @@ html, body {
 #controls-box summary::after { content: ' ▾'; }
 #controls-box[open] summary::after { content: ' ▴'; }
 #controls {
-  display: grid; grid-template-columns: repeat(5, auto); gap: 8px 20px;
+  display: grid; grid-template-columns: repeat(4, auto); gap: 8px 26px;
   font-size: 12px; color: #b6c7dc;
   padding-top: 14px; justify-content: center;
 }
 #controls div { display: flex; align-items: center; gap: 5px; }
+
+.pad-hint { margin-top: 12px; text-align: center; font-size: 12px; color: #93a8c0; }
 
 #start-btn {
   pointer-events: auto; cursor: pointer;
@@ -302,7 +354,7 @@ html, body {
 
 .hint { font-size: 12px; color: #9fb2c8; }
 
-body.no-hud .panel, body.no-hud #help, body.no-hud #toasts,
+body.no-hud .panel, body.no-hud #help, body.no-hud #toasts, body.no-hud #notice,
 body.no-hud .warn, body.no-hud #touch { display: none; }
 body.hide-hud .panel, body.hide-hud #help { display: none; }
 
@@ -311,7 +363,9 @@ body.hide-hud .panel, body.hide-hud #help { display: none; }
   font-size: 11px; color: rgba(255,255,255,0.72);
   text-shadow: 0 1px 4px rgba(0,0,0,.9);
   white-space: nowrap;
+  transition: opacity .6s;
 }
+#help.gone { opacity: 0; }
 
 kbd {
   background: rgba(255,255,255,0.18); border-radius: 4px;
@@ -333,13 +387,19 @@ kbd {
   width: 78px; height: 78px; border-radius: 50%;
   background: rgba(10,15,22,0.5);
   border: 2px solid rgba(255,255,255,0.28);
-  color: #fff; font: 700 15px/1 "Segoe UI", system-ui, sans-serif;
-  backdrop-filter: blur(6px);
+  color: #fff; font: 700 14px/1 "Segoe UI", system-ui, sans-serif;
   touch-action: none;
 }
 .tbtn:active, .tbtn.on { background: rgba(245,197,24,0.45); border-color: #f5c518; }
 .tbtn-gas { width: 92px; height: 92px; background: rgba(60,180,110,0.34); }
 .tbtn-brake { background: rgba(200,60,50,0.32); }
+.tbtn-boost { background: rgba(42,140,220,0.36); font-size: 12px; }
+.tpad-r { align-items: flex-end; }
+#t-pause {
+  position: absolute; top: max(14px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  pointer-events: auto; width: 48px; height: 44px; border-radius: 10px;
+  background: rgba(6,10,16,.6); border: 1px solid rgba(255,255,255,.25); color: #fff; font-size: 13px;
+}
 
 /* Com botões de toque na base, os painéis inferiores sobem para não ficarem
    embaixo do polegar. */
@@ -358,6 +418,8 @@ body.touch #help { display: none; }
   #screen-title { font-size: 38px; letter-spacing: 6px; }
   #tacho-wrap { width: 176px; height: 102px; }
   #tacho { width: 176px; height: 102px; }
+  #tower { display: none; }
+  #turbo-row { margin-top: -4px; }
   #speed-value { font-size: 36px; }
   #speed { bottom: 16px; }
   .panel-tl, .panel-tr { min-width: 0; padding: 7px 10px; }
@@ -369,6 +431,34 @@ body.touch #help { display: none; }
   #pick-grid { grid-template-columns: repeat(4, 74px); gap: 8px; }
   .pick-card img, .pick-card .swatch { width: 48px; height: 48px; }
 }
+
+/* celular em pé: o turbo sobe para cima do freio e o minimapa dá lugar */
+@media (max-width: 560px) {
+  body.touch .panel-br { display: none; }
+  body.touch .panel-bl { transform: scale(.82); transform-origin: bottom left; }
+  body.touch .tpad-r { flex-wrap: wrap; justify-content: flex-end; width: 190px; }
+  body.touch .tbtn-boost { order: -1; margin-right: 106px; }
+  body.touch #t-pause { top: 112px; left: 16px; transform: none; }
+  .pick-card .nm { font-size: 10px; white-space: nowrap; }
+}
+
+/* celular deitado: pouca altura, então a torre e as sobras saem */
+@media (max-height: 560px) {
+  #tower { display: none; }
+  .panel-bl, .panel-br { transform: scale(.7); }
+  .panel-bl { transform-origin: bottom left; }
+  .panel-br { transform-origin: bottom right; }
+}
+
+/* quando o menu precisa rolar, o botão de largar fica sempre à vista */
+@media (max-height: 640px) {
+  #screen-actions {
+    position: sticky; bottom: -24px; z-index: 1;
+    width: 100%; padding: 12px 0 14px; margin-bottom: -24px;
+    background: linear-gradient(180deg, rgba(6,9,14,0), rgba(6,9,14,.92) 40%);
+  }
+}
+body.touch .hint { display: none; }
 
 /* telas baixas: o pódio + classificação de 10 linhas não cabem inteiros */
 @media (max-height: 760px) {
@@ -386,6 +476,6 @@ body.touch #help { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .toast, #center.pop #center-big, .value.flash { animation: none; }
+  .toast, #center.pop #center-big { animation: none; }
   .pick-card, #start-btn { transition: none; }
 }

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { PERIMETER, buildTrackMeshes, sample } from './track.js';
-import { Car, CAR_SPEC } from './car.js';
-import { AIDriver } from './ai.js';
-import { Input, NEUTRAL } from './input.js';
+import { TRACK, PERIMETER, buildTrackMeshes, sample, project, pitBounds, signedMeters } from './track.js';
+import { Car, CAR_SPEC, WheelField, updateDraft, collideCars } from './car.js';
+import { AIDriver, DIFFICULTIES } from './ai.js';
+import { Input } from './input.js';
 import { buildScenery, SUN_DIR } from './scenery.js';
 import { HUD, formatTime } from './hud.js';
 import { EngineAudio } from './audio.js';
@@ -12,6 +12,17 @@ import { createPostFX } from './postfx.js';
 
 const LAP_OPTIONS = [3, 5, 10];
 let LAPS = LAP_OPTIONS[0];
+let difficulty = DIFFICULTIES[1];
+
+/* ---- preferências e recordes ---- */
+const store = {
+  get(key, fallback = null) {
+    try { return JSON.parse(localStorage.getItem('indy.' + key)) ?? fallback; } catch { return fallback; }
+  },
+  set(key, value) {
+    try { localStorage.setItem('indy.' + key, JSON.stringify(value)); } catch { /* modo anônimo */ }
+  },
+};
 
 /* ------------------------------------------------------------------ */
 /* Renderer / cena                                                     */
@@ -20,7 +31,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'hi
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
@@ -51,25 +62,31 @@ scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffd8a8, 2.9);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-const SH = 100;
+const SH = 62; // o foco fica 35 m à frente do kart: cobre ~95 m de pista
 sun.shadow.camera.left = -SH;
 sun.shadow.camera.right = SH;
 sun.shadow.camera.top = SH;
 sun.shadow.camera.bottom = -SH;
-sun.shadow.camera.near = 1;
-sun.shadow.camera.far = 700;
-sun.shadow.bias = -0.0006;
-sun.shadow.normalBias = 0.5;
+sun.shadow.camera.near = 90;
+sun.shadow.camera.far = 430;
+sun.shadow.bias = -0.00015;
 scene.add(sun, sun.target);
 
-/** O sol acompanha o jogador: sombras nítidas sem um shadow map gigante. */
-function updateSun() {
-  sun.target.position.set(player.x, 0, player.z);
-  sun.position.set(
-    player.x + SUN_DIR.x * 210,
-    SUN_DIR.y * 210,
-    player.z + SUN_DIR.z * 210
-  );
+/**
+ * O sol acompanha o jogador: sombras nítidas sem um shadow map gigante. O
+ * centro anda de texel em texel, senão as bordas das sombras fervilham.
+ */
+const _light = new THREE.Matrix4().lookAt(SUN_DIR, new THREE.Vector3(), new THREE.Vector3(0, 1, 0));
+const _lightInv = _light.clone().invert();
+const _focus = new THREE.Vector3();
+function updateSun(x, z) {
+  const texel = (SH * 2) / sun.shadow.mapSize.x;
+  _focus.set(x, 0, z).applyMatrix4(_lightInv);
+  _focus.x = Math.round(_focus.x / texel) * texel;
+  _focus.y = Math.round(_focus.y / texel) * texel;
+  _focus.applyMatrix4(_light);
+  sun.target.position.copy(_focus);
+  sun.position.copy(_focus).addScaledVector(SUN_DIR, 260);
   sun.target.updateMatrixWorld();
 }
 
@@ -79,18 +96,18 @@ function updateSun() {
 // Cada piloto é um animal da fauna brasileira; `kind` define o formato da
 // cabeça, `color` a pelagem/kart, `accent` bicos/orelhas/focinhos.
 const ANIMALS = [
-  { name: 'Onça',        color: 0xd9a441, kind: 'felino',   accent: 0x2a2018, spots: true },
-  { name: 'Jaguatirica', color: 0xc17a2e, kind: 'felino',   accent: 0x2a2018, spots: true },
-  { name: 'Macaco',      color: 0x7a4f2a, kind: 'macaco',   accent: 0xcaa06a },
-  { name: 'Quati',       color: 0x6e4a30, kind: 'quati',    accent: 0xd9c2a0 },
-  { name: 'Tucano',      color: 0x17171f, kind: 'tucano',   accent: 0xf5a623 },
-  { name: 'Arara',       color: 0x1f6fe0, kind: 'arara',    accent: 0xf5c542 },
-  { name: 'Capivara',    color: 0x8a5a2b, kind: 'capivara', accent: 0x5c3a1c },
-  { name: 'Tatu',        color: 0xa08e73, kind: 'tatu',     accent: 0x6b5a42 },
-  { name: 'Jacaré',      color: 0x3d7a3a, kind: 'reptil',   accent: 0x27551f },
-  { name: 'Lobo-guará',  color: 0xc0552a, kind: 'canideo',  accent: 0x1a1a1a },
-  { name: 'Tamanduá',    color: 0x4a4a55, kind: 'tamandua', accent: 0xe6e6ea },
-  { name: 'Preguiça',    color: 0x9c8f70, kind: 'preguica', accent: 0x5a4c38 },
+  { num: 10, name: 'Onça',        color: 0xd9a441, kind: 'felino',   accent: 0x2a2018, spots: true },
+  { num: 7, name: 'Jaguatirica', color: 0xc17a2e, kind: 'felino',   accent: 0x2a2018, spots: true },
+  { num: 23, name: 'Macaco',      color: 0x7a4f2a, kind: 'macaco',   accent: 0xcaa06a },
+  { num: 4, name: 'Quati',       color: 0x6e4a30, kind: 'quati',    accent: 0xd9c2a0 },
+  { num: 88, name: 'Tucano',      color: 0x17171f, kind: 'tucano',   accent: 0xf5a623 },
+  { num: 12, name: 'Arara',       color: 0x1f6fe0, kind: 'arara',    accent: 0xf5c542 },
+  { num: 3, name: 'Capivara',    color: 0x8a5a2b, kind: 'capivara', accent: 0x5c3a1c },
+  { num: 14, name: 'Tatu',        color: 0xa08e73, kind: 'tatu',     accent: 0x6b5a42 },
+  { num: 27, name: 'Jacaré',      color: 0x3d7a3a, kind: 'reptil',   accent: 0x27551f },
+  { num: 20, name: 'Lobo-guará',  color: 0xc0552a, kind: 'canideo',  accent: 0x1a1a1a },
+  { num: 55, name: 'Tamanduá',    color: 0x4a4a55, kind: 'tamandua', accent: 0xe6e6ea },
+  { num: 99, name: 'Preguiça',    color: 0x9c8f70, kind: 'preguica', accent: 0x5a4c38 },
 ];
 
 function shuffled(arr) {
@@ -102,7 +119,8 @@ function shuffled(arr) {
   return pool;
 }
 
-// Grid de largada, da pole para trás. `skill` regula a velocidade de curva da CPU.
+// Grid de largada, da pole para trás. A habilidade de cada CPU sai da
+// dificuldade e da posição no grid (ver DIFFICULTIES em ai.js).
 // Sorteia os animais: o último da lista sorteada é você.
 const CPU_COUNT = 9;
 const roster = shuffled(ANIMALS).slice(0, CPU_COUNT + 1);
@@ -110,7 +128,6 @@ const GRID = roster.map((a, i) => ({
   name: a.name,
   color: a.color,
   animal: a,
-  skill: 0.95 - i * 0.02,
   player: i === CPU_COUNT,
 }));
 
@@ -120,9 +137,12 @@ for (const d of GRID) {
   const car = new Car({ color: d.color, name: d.name, animal: d.animal, isPlayer: !!d.player });
   scene.add(car.mesh);
   cars.push(car);
-  if (!d.player) drivers.push(new AIDriver(car, d.skill));
+  if (!d.player) drivers.push(new AIDriver(car, drivers.length, CPU_COUNT));
 }
+const wheels = new WheelField(scene, cars);
 const player = cars.find((c) => c.isPlayer);
+// depois da bandeirada o seu kart segue sozinho na volta de desaceleração
+const autopilot = new AIDriver(player);
 
 /** Largada em fila dupla: coluna de dentro na frente, como no oval de verdade. */
 function gridSlot(i) {
@@ -178,9 +198,10 @@ scene.add(buildGridMarks());
 /* Sistemas                                                            */
 /* ------------------------------------------------------------------ */
 const hud = new HUD();
-const audio = new EngineAudio();
+const audio = new EngineAudio(store.get('muted', false));
 const input = new Input();
 const effects = new Effects(scene, cars);
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 hud.setPortraits(renderPortraits(ANIMALS));
 
@@ -189,18 +210,31 @@ hud.setPortraits(renderPortraits(ANIMALS));
  * o céu como fonte de luz (`scene.environment` custa samples por pixel em todo
  * material). Sombras ficam ligadas nos três níveis: a luz rasante do fim de
  * tarde é metade do visual e sai barato perto dos outros dois.
- * O padrão é "rápido", que roda no mesmo custo do jogo antes desta versão.
+ * Dentro de cada nível a resolução se ajusta sozinha à folga da placa.
  */
 const QUALITY = ['alto', 'médio', 'rápido'];
-let quality = 2;
+let quality = store.get('quality', 1);
+if (!QUALITY[quality]) quality = 1;
+let autoQuality = store.get('quality') == null; // o jogador ainda não escolheu
 let postfx = null;
+let resScale = 1;
+
+function applyResolution() {
+  const cap = [2, 1.5, 1][quality];
+  const pr = Math.min(window.devicePixelRatio, cap) * resScale;
+  renderer.setPixelRatio(pr);
+  postfx?.setPixelRatio(pr);
+  effects.setViewport(window.innerHeight, pr);
+}
 
 function applyQuality() {
   const q = QUALITY[quality];
   const useEnv = q !== 'rápido';
 
-  renderer.shadowMap.enabled = true;
   sun.shadow.mapSize.setScalar(q === 'alto' ? 2048 : 1024);
+  // folga proporcional ao texel: maior que isso e as peças finas do kart
+  // deixam de projetar sombra
+  sun.shadow.normalBias = q === 'alto' ? 0.05 : 0.09;
   sun.shadow.map?.dispose();
   sun.shadow.map = null; // força a recriação no tamanho novo
 
@@ -209,26 +243,50 @@ function applyQuality() {
   hemi.intensity = useEnv ? 0.55 : 1.35;
   sun.intensity = useEnv ? 2.9 : 3.1;
 
-  const cap = q === 'alto' ? 2 : q === 'médio' ? 1.5 : 1;
-  const pr = Math.min(window.devicePixelRatio, cap);
-  renderer.setPixelRatio(pr);
-  postfx?.setPixelRatio(pr);
+  applyResolution();
   scene.traverse((o) => { if (o.isMesh && o.material) o.material.needsUpdate = true; });
 }
 applyQuality();
 
-createPostFX(renderer, scene, camera).then((fx) => { postfx = fx; applyQuality(); });
+createPostFX(renderer, scene, camera).then((fx) => { postfx = fx; applyResolution(); });
 const useBloom = () => postfx && QUALITY[quality] === 'alto';
+
+/**
+ * Se o quadro médio passa de ~20 ms em duas janelas seguidas de corrida, desce
+ * um nível (se o jogador não escolheu um) e, no último, a resolução. Só desce:
+ * subir de volta faria a imagem oscilar no meio da prova. Quadros isolados
+ * muito longos ficam de fora — são compilação de shader, não falta de placa.
+ */
+const perf = { t: 0, n: 0, bad: 0 };
+function watchPerformance(rawDt) {
+  if (state !== 'racing' || raceTime < 2) { perf.t = perf.n = perf.bad = 0; return; }
+  if (rawDt > 0.12) return;
+  perf.t += rawDt;
+  perf.n++;
+  if (perf.t < 1.5) return;
+  const avg = perf.t / perf.n;
+  perf.t = perf.n = 0;
+  perf.bad = avg > 0.0205 ? perf.bad + 1 : 0;
+  if (perf.bad < 2) return;
+  perf.bad = 0;
+  if (autoQuality && quality < QUALITY.length - 1) {
+    quality++;
+    applyQuality();
+  } else if (resScale > 0.62) {
+    resScale = Math.max(0.6, resScale * 0.85);
+    applyResolution();
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /* Estado da prova                                                     */
 /* ------------------------------------------------------------------ */
 const CAM_MODES = [
-  { name: 'perseguição', dist: 13, height: 5.0, look: 14, cockpit: false },
+  { name: 'perseguição', dist: 8.6, height: 3.7, look: 11, cockpit: false },
   { name: 'cabine', dist: 0, height: 0, look: 30, cockpit: true },
-  { name: 'afastada', dist: 26, height: 11, look: 12, cockpit: false },
+  { name: 'afastada', dist: 17, height: 8, look: 12, cockpit: false },
 ];
-let camMode = 0;
+let camMode = store.get('camera', 0) % CAM_MODES.length || 0;
 
 // 'menu', 'podium' e 'paused' congelam a simulação; 'countdown', 'racing' e
 // 'finish' rodam física.
@@ -242,17 +300,29 @@ let finishTimer = 0;
 let orbit = 0;
 let confettiTimer = 0;
 
-const camTarget = new THREE.Vector3();
 const camPos = new THREE.Vector3();
+const camTarget = new THREE.Vector3();
+let camHeading = 0;
+let camBank = 0;
 let shake = 0;
 
 // acompanhamento de eventos para os avisos do HUD
-let lastPos = null;
+let shownPos = null;      // última posição anunciada
+let heldPos = null;       // posição atual e há quanto tempo ela se mantém
+let heldFor = 0;
 let lastLapCount = 0;
 let finalLapAnnounced = false;
 let gapRef = null;
 let gapPrev = 0;
 let gapTrend = 0;
+let wrongWay = 0;
+let helpTimer = 0;
+let throttleHeld = 0;     // para a largada perfeita
+
+// tempo do jogador em cada ponto da volta, para o delta contra a melhor
+const TRACE = 256;
+let trace = new Float32Array(TRACE).fill(NaN);
+let bestTrace = null;
 
 function placeGrid() {
   cars.forEach((c, i) => {
@@ -260,42 +330,69 @@ function placeGrid() {
     c.reset(g.u, g.lateral);
   });
   drivers.forEach((d) => d.reset());
+  autopilot.reset();
   effects.reset();
   shake = 0;
-  camPos.set(player.x - player.dirX * 13, 5, player.z - player.dirZ * 13);
-  camera.position.copy(camPos);
-  camTarget.set(player.x, 1.5, player.z);
+  camHeading = player.heading;
+  camBank = 0;
 }
 
-/* ---- escolhas do jogador (piloto e tamanho da corrida) ---- */
-const SAVED_PILOT = 'indy.pilot';
-const SAVED_LAPS = 'indy.laps';
-
-const save = (key, value) => {
-  try { localStorage.setItem(key, String(value)); } catch { /* modo anônimo */ }
-};
-
+/* ---- escolhas do jogador ---- */
 function pickPilot(animal) {
   if (animal.name === player.animal.name) return;
   const mine = player.animal;
   const rival = cars.find((c) => !c.isPlayer && c.animal.name === animal.name);
   player.setAppearance(animal);
   rival?.setAppearance(mine); // troca com quem já estava usando esse animal
-  save(SAVED_PILOT, animal.name);
+  store.set('piloto', animal.name);
 }
 
 function pickLaps(n) {
   LAPS = n;
-  save(SAVED_LAPS, n);
+  store.set('voltas', n);
   hud.setSubtitle(menuSubtitle());
+  hud.setRecords(recordsText());
 }
 
-try {
-  const a = ANIMALS.find((x) => x.name === localStorage.getItem(SAVED_PILOT));
-  if (a) pickPilot(a);
-  const n = Number(localStorage.getItem(SAVED_LAPS));
-  if (LAP_OPTIONS.includes(n)) LAPS = n;
-} catch { /* localStorage indisponível */ }
+function pickDifficulty(id) {
+  difficulty = DIFFICULTIES.find((d) => d.id === id) ?? DIFFICULTIES[1];
+  drivers.forEach((d) => d.setDifficulty(difficulty));
+  store.set('dificuldade', difficulty.id);
+  hud.setRecords(recordsText());
+}
+
+const savedPilot = ANIMALS.find((x) => x.name === store.get('piloto'));
+if (savedPilot) pickPilot(savedPilot);
+if (LAP_OPTIONS.includes(store.get('voltas'))) LAPS = store.get('voltas');
+difficulty = DIFFICULTIES.find((d) => d.id === store.get('dificuldade')) ?? difficulty;
+drivers.forEach((d) => d.setDifficulty(difficulty));
+
+/* ---- recordes: melhor volta geral e melhor prova por tamanho e nível ---- */
+const raceKey = () => `${difficulty.id}.${LAPS}`;
+
+function recordsText() {
+  const r = store.get('recordes', {});
+  const lap = r.volta != null ? `Recorde da volta: ${formatTime(r.volta)}` : 'Nenhum recorde ainda — a pista é sua';
+  const race = r.provas?.[raceKey()];
+  return race ? `${lap}  ·  Melhor prova aqui: ${race.lugar}º em ${formatTime(race.tempo)}` : lap;
+}
+
+/** Grava o que foi batido nesta prova e devolve o que há para comemorar. */
+function saveRecords(place) {
+  const r = store.get('recordes', {});
+  const news = [];
+  if (player.bestLap != null && (r.volta == null || player.bestLap < r.volta)) {
+    if (r.volta != null) news.push('novo recorde da volta!');
+    r.volta = player.bestLap;
+  }
+  const old = r.provas?.[raceKey()];
+  if (!old || place < old.lugar || (place === old.lugar && player.finishTime < old.tempo)) {
+    if (old) news.push('sua melhor prova nesta categoria!');
+    r.provas = { ...r.provas, [raceKey()]: { lugar: place, tempo: player.finishTime } };
+  }
+  store.set('recordes', r);
+  return news;
+}
 
 const menuSubtitle = () =>
   `${LAPS} voltas · ${cars.length} karts · você larga em último`;
@@ -303,8 +400,10 @@ const menuSubtitle = () =>
 function showMenu() {
   placeGrid();
   state = 'menu';
+  pausedFrom = null;
   hud.hideCenter();
   scenery.startLights(0);
+  scenery.hideFlagman();
   hud.showScreen({
     title: 'INDY',
     subtitle: menuSubtitle(),
@@ -312,6 +411,8 @@ function showMenu() {
   });
   hud.buildPicker(ANIMALS, player.animal.name, pickPilot);
   hud.buildLapsPicker(LAP_OPTIONS, LAPS, pickLaps);
+  hud.buildDifficultyPicker(DIFFICULTIES, difficulty.id, pickDifficulty);
+  hud.setRecords(recordsText());
 }
 
 function startRace() {
@@ -321,13 +422,25 @@ function startRace() {
   lightsOn = -1;
   greenUntil = 0;
   finishTimer = 0;
-  lastPos = null;
+  accumulator = 0;
+  shownPos = heldPos = null;
+  heldFor = 0;
+  wrongWay = 0;
+  throttleHeld = 0;
+  helpTimer = 9;
+  trace.fill(NaN);
+  bestTrace = null;
   lastLapCount = 0;
   finalLapAnnounced = false;
   gapRef = null;
   gapTrend = 0;
   state = 'countdown';
+  pausedFrom = null;
   scenery.hideFlagman();
+  hud.hideCenter();
+  hud.showPause(false);
+  hud.setNotice(null);
+  hud.showHelp(true);
   hud.hideScreen();
   hud.clearToasts();
 }
@@ -346,153 +459,244 @@ function bestLapOverall() {
   return best;
 }
 
+/** Deixa um kart parado na pista, só para compor a cena do pódio. */
+function park(car, meters, lateral) {
+  const s = sample(meters / PERIMETER, lateral, {});
+  car.x = s.x; car.z = s.z;
+  car.heading = Math.atan2(s.dz, s.dx);
+  car.speed = car.side = car.steer = car.accel = 0;
+  car.boosting = car.braking = car.offTrack = false;
+  car.snapshot();
+  car.render(1);
+}
+
 function showPodium() {
+  // Quem ainda está na pista termina a prova em simulação acelerada, para a
+  // classificação sair com o tempo de todo mundo.
+  for (let i = 0; i < 60 * 45 && cars.some((c) => !c.finished); i++) simulate(1 / 60, null, true);
+
   state = 'podium';
   hud.hideCenter();
+  audio.cheer();
   const sorted = order();
+  const lead = sorted[0].finishTime;
   const rows = sorted.map((c, i) => ({
     pos: i + 1,
     name: c.name,
     color: '#' + c.color.toString(16).padStart(6, '0'),
-    time: c.finishTime != null ? formatTime(c.finishTime) : `volta ${Math.max(1, c.lap + 1)}`,
+    time: c.finishTime == null ? `volta ${Math.max(1, c.lap + 1)}`
+      : i === 0 ? formatTime(c.finishTime) : `+${(c.finishTime - lead).toFixed(2)}s`,
     note: c.bestLap != null ? `melhor ${formatTime(c.bestLap)}` : '',
     me: c.isPlayer,
   }));
   const place = sorted.indexOf(player) + 1;
+  const news = saveRecords(place);
+
+  effects.reset();
+  sorted.forEach((c, i) => {
+    if (i === 0) park(c, 2, 0);
+    else if (i < 3) park(c, -3 - i, i === 1 ? 4.2 : -4.2);
+    else park(c, -16 - Math.floor((i - 3) / 2) * 8, i % 2 ? 5 : -5);
+  });
+
   hud.showScreen({
     title: place === 1 ? 'VITÓRIA!' : `${place}º LUGAR`,
-    subtitle: player.bestLap != null
-      ? `sua melhor volta: ${formatTime(player.bestLap)}`
-      : 'prova encerrada',
+    subtitle: [player.bestLap != null ? `sua melhor volta: ${formatTime(player.bestLap)}` : 'prova encerrada', ...news].join(' · '),
     rows,
     cta: 'CORRER DE NOVO',
   });
 }
 
-function togglePause() {
-  if (state === 'countdown' || state === 'racing' || state === 'finish') {
-    pausedFrom = state;
-    state = 'paused';
-    hud.showCenter('PAUSADO', 'aperte enter pra continuar');
-  } else if (state === 'paused') {
-    state = pausedFrom;
-    pausedFrom = null;
-    hud.hideCenter();
-  }
+const running = () => state === 'countdown' || state === 'racing' || state === 'finish';
+
+function pause() {
+  if (!running()) return;
+  pausedFrom = state;
+  state = 'paused';
+  input.down.clear();
+  hud.showPause(true);
+}
+
+function resume() {
+  if (state !== 'paused') return;
+  state = pausedFrom;
+  pausedFrom = null;
+  hud.showPause(false);
+  document.activeElement?.blur?.(); // senão o Espaço apertaria o botão escondido
 }
 
 input.onRestart = () => startRace();
 input.onStart = () => {
   if (state === 'menu' || state === 'podium') startRace();
-  else togglePause();
+  else if (state === 'paused') resume();
+  else pause();
 };
+input.onEscape = () => {
+  if (state === 'paused') resume();
+  else pause();
+};
+input.onBlur = () => pause();
 input.onCamera = () => {
   camMode = (camMode + 1) % CAM_MODES.length;
+  store.set('camera', camMode);
   hud.toast(`CÂMERA: ${CAM_MODES[camMode].name.toUpperCase()}`, '', 1200);
 };
-input.onMute = () => hud.toast(audio.toggleMute() ? 'SOM DESLIGADO' : 'SOM LIGADO', '', 1200);
+input.onMute = () => {
+  store.set('muted', audio.toggleMute());
+  hud.toast(audio.muted ? 'SOM DESLIGADO' : 'SOM LIGADO', '', 1200);
+};
 input.onHud = () => document.body.classList.toggle('hide-hud');
 input.onQuality = () => {
   quality = (quality + 1) % QUALITY.length;
+  autoQuality = false;
+  resScale = 1;
+  store.set('quality', quality);
   applyQuality();
   hud.toast(`GRÁFICOS: ${QUALITY[quality].toUpperCase()}`, '', 1400);
 };
 input.onFirstInput = () => audio.start();
 hud.onStart(() => { audio.start(); startRace(); });
 hud.onBack(() => showMenu());
+hud.onPauseMenu({ resume, restart: startRace, menu: showMenu });
 
 /* ------------------------------------------------------------------ */
-/* Colisão entre carros                                                */
+/* Simulação                                                           */
 /* ------------------------------------------------------------------ */
-function resolveCollisions() {
-  for (let i = 0; i < cars.length; i++) {
-    for (let j = i + 1; j < cars.length; j++) {
-      const a = cars[i], b = cars[j];
-      const dx = b.x - a.x, dz = b.z - a.z;
-      const d = Math.hypot(dx, dz);
-      const minD = 3.8;
-      if (d < 1e-4 || d >= minD) continue;
-      const nx = dx / d, nz = dz / d;
-      const push = (minD - d) * 0.5;
-      a.x -= nx * push; a.z -= nz * push;
-      b.x += nx * push; b.z += nz * push;
-      const loss = 0.06 + 0.10 * (1 - d / minD);
-      a.speed *= 1 - loss;
-      b.speed *= 1 - loss;
-      const hard = Math.min(1, (1 - d / minD) * 2.2);
-      if (hard > 0.2) {
-        effects.impact((a.x + b.x) / 2, 0.55, (a.z + b.z) / 2, hard * 0.6);
-      }
-      if (a.isPlayer || b.isPlayer) {
-        shake = Math.max(shake, 0.35);
-        audio.crash(0.4);
-      }
-    }
+const STEP = 1 / 120;   // passo fixo: a física é a mesma a 30, 60 ou 144 quadros
+let accumulator = 0;
+
+/**
+ * Um passo de física de todos os carros. `ctrl` null = kart do jogador no
+ * piloto automático; `silent` pula som e efeitos (simulação acelerada).
+ */
+function simulate(dt, ctrl, silent = false) {
+  raceTime += dt;
+  for (const c of cars) c.snapshot();
+
+  const auto = !ctrl || player.finished;
+  player.update(dt, auto ? autopilot.update(dt, cars, 0, true) : ctrl, raceTime);
+  for (const d of drivers) {
+    const c = d.car;
+    // quem já cruzou a linha segue circulando devagar (volta de desaceleração).
+    // Parar no meio da pista transformava o carro em obstáculo e engavetava o pelotão.
+    const gap = player.finished ? 0 : player.progress - c.progress;
+    c.update(dt, d.update(dt, cars, gap, c.finished), raceTime);
   }
+  updateDraft(cars, dt);
+  collideCars(cars, silent ? null : onCrash);
+
+  for (const c of cars) {
+    if (!c.finished && c.lap >= LAPS) {
+      c.finished = true;
+      c.finishTime = c.lapStart; // instante exato da passagem, não o do quadro
+    }
+    if (silent) c.wallHit = 0;
+  }
+}
+
+function onCrash(a, b, x, z, force) {
+  if (force > 0.12) effects.impact(x, 0.55, z, force * 0.8);
+  if (a.isPlayer || b.isPlayer) {
+    shake = Math.max(shake, 0.12 + force * 0.6);
+    audio.crash(0.2 + force * 0.7);
+    input.rumble(0.25 + force);
+  }
+}
+
+/** Guarda o tempo da volta por trecho e devolve o delta contra a melhor. */
+function lapDelta() {
+  if (player.lap < 0 || player.finished) return null;
+  const i = Math.min(TRACE - 1, Math.floor(player.u * TRACE));
+  const t = raceTime - player.lapStart;
+  if (Number.isNaN(trace[i])) trace[i] = t;
+  if (!bestTrace || Number.isNaN(bestTrace[i])) return null;
+  return trace[i] - bestTrace[i];
 }
 
 /* ------------------------------------------------------------------ */
 /* Câmera                                                              */
 /* ------------------------------------------------------------------ */
-const _tgt = new THREE.Vector3();
+const _pose = {};
+const _proj = {};
+const _wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-function updateCamera(dt) {
+function setFov(target, dt) {
+  camera.fov += (target - camera.fov) * (dt > 0 ? 1 - Math.exp(-dt * 3.5) : 1);
+  camera.updateProjectionMatrix();
+}
+
+/** Mantém a câmera de perseguição do lado de dentro dos muros. */
+function keepCameraInside(p) {
+  project(p.x, p.z, _proj);
+  const pit = pitBounds(signedMeters(_proj.u));
+  const hi = (pit ? pit[1] : TRACK.wallLat) - 0.6, lo = -TRACK.wallLat + 0.6;
+  if (_proj.lateral <= hi && _proj.lateral >= lo) return;
+  sample(_proj.u, Math.max(lo, Math.min(hi, _proj.lateral)), _pose);
+  p.x = _pose.x; p.z = _pose.z;
+}
+
+function updateCamera(dt, back = false) {
   const m = CAM_MODES[camMode];
   const c = player;
+  camera.up.set(0, 1, 0);
 
   if (state === 'menu' || state === 'podium') {
     // órbita lenta: no menu ao redor do seu carro, no pódio ao redor do vencedor
     const focus = state === 'podium' ? order()[0] : player;
-    camera.position.set(focus.x + Math.cos(orbit) * 17, 6.5, focus.z + Math.sin(orbit) * 17);
-    camera.lookAt(focus.x, 1.1, focus.z);
-    camera.fov = 55;
-    camera.updateProjectionMatrix();
+    const r = state === 'podium' ? 10 : 12;
+    camera.position.set(focus.rx + Math.cos(orbit) * r, 4.2, focus.rz + Math.sin(orbit) * r);
+    camera.lookAt(focus.rx, 1.2, focus.rz);
+    setFov(50, 0);
     return;
   }
 
   if (state === 'countdown') {
-    // giro lento ao redor do carro antes da largada
-    const a = c.heading + Math.PI + countdown * 0.55;
-    camera.position.set(c.x + Math.cos(a) * 12, 4.5, c.z + Math.sin(a) * 12);
-    camera.lookAt(c.x, 1.2, c.z);
-    camera.fov = 58;
-    camera.updateProjectionMatrix();
+    // sobrevoo que termina exatamente atrás do carro, na pose da corrida
+    const k = Math.max(0, countdown - 0.5) / 3;
+    const e = k * k * (3 - 2 * k);
+    const a = c.rh + Math.PI + e * 2.2;
+    const d = m.cockpit ? 8.6 : m.dist, h = m.cockpit ? 3.7 : m.height;
+    camera.position.set(c.rx + Math.cos(a) * (d + e * 5), h - e * 0.8, c.rz + Math.sin(a) * (d + e * 5));
+    keepCameraInside(camera.position);
+    const l = m.look * (1 - e);
+    camera.lookAt(c.rx + Math.cos(c.rh) * l, 1.3, c.rz + Math.sin(c.rh) * l);
+    camHeading = c.rh;
+    setFov(62, 0);
     return;
   }
 
   const ratio = Math.max(0, c.speed) / CAR_SPEC.maxSpeed;
+  const cx = Math.cos(c.rh), cz = Math.sin(c.rh);
 
   if (m.cockpit) {
-    camera.position.set(c.x + c.dirX * 0.1, 1.55 + c.slip * 0.03, c.z + c.dirZ * 0.1);
-    camTarget.set(c.x + c.dirX * m.look, 1.75, c.z + c.dirZ * m.look);
-    camera.up.set(0, 1, 0);
+    const s = back ? -1 : 1;
+    camera.position.set(c.rx + cx * 0.35 * s, 1.95, c.rz + cz * 0.35 * s);
+    camTarget.set(c.rx + cx * m.look * s, 1.35, c.rz + cz * m.look * s);
     camera.lookAt(camTarget);
-    camera.rotation.z += c.steer * 0.05;
   } else {
-    // a câmera desliza para fora da curva: dá para "ver" a curva antes de entrar
-    const rx = c.dirZ, rz = -c.dirX;
-    const side = -c.steer * 2.2 * Math.min(1, ratio * 2);
-    const k = 1 - Math.exp(-dt * 5.5);
-    camPos.set(
-      c.x - c.dirX * m.dist + rx * side,
-      m.height + ratio * 0.6,
-      c.z - c.dirZ * m.dist + rz * side
-    );
-    camera.position.lerp(camPos, k);
-    _tgt.set(c.x + c.dirX * m.look, 1.6, c.z + c.dirZ * m.look);
-    camTarget.lerp(_tgt, 1 - Math.exp(-dt * 8));
-    camera.lookAt(camTarget);
+    // a câmera persegue o ângulo do carro com atraso, mas a distância é fixa:
+    // suavizar a posição fazia o carro fugir da tela em alta velocidade
+    const slide = Math.atan2(c.side, Math.max(8, c.speed));
+    const k = 1 - Math.exp(-dt * 6.5);
+    camHeading += _wrap(c.rh + slide * 0.6 - camHeading) * k;
+    const a = back ? c.rh + Math.PI : camHeading;
+    const dist = m.dist + ratio * 1.2 - (c.boosting ? 0.5 : 0);
+    camPos.set(c.rx - Math.cos(a) * dist, m.height + ratio * 0.25, c.rz - Math.sin(a) * dist);
+    keepCameraInside(camPos);
+    camera.position.copy(camPos);
+    const l = back ? -m.look : m.look;
+    camera.lookAt(c.rx + cx * l, 1.35, c.rz + cz * l);
   }
+  camBank += (c.steer * ratio * (m.cockpit ? 0.045 : 0.022) - camBank) * (1 - Math.exp(-dt * 5));
+  if (!calm) camera.rotateZ(-camBank);
 
-  if (shake > 0.001) {
-    camera.position.x += (Math.random() - 0.5) * shake * 1.6;
-    camera.position.y += (Math.random() - 0.5) * shake * 1.0;
-    camera.position.z += (Math.random() - 0.5) * shake * 1.6;
+  const s = calm ? 0 : shake + (ratio > 0.85 ? (ratio - 0.85) * 0.12 : 0);
+  if (s > 0.001) {
+    camera.position.x += (Math.random() - 0.5) * s;
+    camera.position.y += (Math.random() - 0.5) * s * 0.7;
+    camera.position.z += (Math.random() - 0.5) * s;
   }
-
-  const targetFov = (m.cockpit ? 70 : 60) + 20 * ratio;
-  camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-dt * 3));
-  camera.updateProjectionMatrix();
+  setFov((m.cockpit ? 66 : 60) + 16 * ratio * ratio + (c.boosting ? 6 : 0), dt);
 }
 
 /* ------------------------------------------------------------------ */
@@ -501,7 +705,7 @@ function updateCamera(dt) {
 function order() {
   return [...cars].sort((a, b) => {
     const fa = a.finishTime ?? Infinity, fb = b.finishTime ?? Infinity;
-    if (fa !== fb) return fa - fb;
+    if (fa !== fb) return fa < fb ? -1 : 1;
     return b.progress - a.progress;
   });
 }
@@ -510,21 +714,34 @@ function order() {
 function sideProximity() {
   let left = 0, right = 0;
   const dirX = player.dirX, dirZ = player.dirZ;
-  const rx = dirZ, rz = -dirX;
+  const rx = -dirZ, rz = dirX; // direita do carro
   for (const c of cars) {
     if (c === player) continue;
     const dx = c.x - player.x, dz = c.z - player.z;
     const fwd = dx * dirX + dz * dirZ;
     const side = dx * rx + dz * rz;
-    if (Math.abs(fwd) > 5.5) continue;
-    const a = Math.max(0, 1 - (Math.abs(side) - 2.0) / 4.5);
+    if (Math.abs(fwd) > 5.5 || fwd > 3.2) continue; // quem está à frente já aparece na tela
+    const a = Math.max(0, 1 - (Math.abs(side) - 2.0) / 3);
     if (a <= 0) continue;
     if (side > 0) right = Math.max(right, a); else left = Math.max(left, a);
   }
   return { left, right };
 }
 
-function updateHud() {
+/** Distância de um carro até o jogador, em segundos ou voltas. */
+function gapTo(c) {
+  if (c.finishTime != null && player.finishTime != null) {
+    const d = c.finishTime - player.finishTime;
+    return `${d >= 0 ? '+' : '-'}${Math.abs(d).toFixed(1)}`;
+  }
+  const m = (player.progress - c.progress) * PERIMETER;
+  if (Math.abs(m) > PERIMETER) return `${m > 0 ? '+' : '-'}${Math.floor(Math.abs(m) / PERIMETER)}v`;
+  // atrás de você = positivo; o ritmo é o de quem vem atrás dos dois
+  const v = Math.max(20, m > 0 ? c.speed : player.speed);
+  return `${m >= 0 ? '+' : '-'}${Math.min(99, Math.abs(m) / v).toFixed(1)}`;
+}
+
+function updateHud(dt) {
   const sorted = order();
   const idx = sorted.indexOf(player);
   const pos = idx + 1;
@@ -536,7 +753,7 @@ function updateHud() {
   const gapS = gapM / ref;
   const gapTxt = Math.abs(gapM) > 900
     ? (gapM > 0 ? '+1 volta' : '-1 volta')
-    : `${gapM >= 0 ? '+' : '-'}${Math.abs(gapS).toFixed(1)}s`;
+    : `${gapM >= 0 ? '+' : '-'}${Math.abs(gapS).toFixed(Math.abs(gapS) < 1 ? 2 : 1)}s`;
 
   // tendência do gap: crescer é sempre bom (abre vantagem ou encosta no da frente)
   if (other !== gapRef) { gapRef = other; gapPrev = gapM; gapTrend = 0; }
@@ -552,7 +769,7 @@ function updateHud() {
     lap: Math.max(1, Math.min(LAPS, player.lap + 1)),
     laps: LAPS,
     pos, total: cars.length,
-    time: raceTime,
+    time: player.finishTime ?? raceTime,
     last,
     best: player.bestLap,
     lastIsPersonalBest: last != null && last === player.bestLap,
@@ -561,24 +778,47 @@ function updateHud() {
     gapClosing,
     speedKmh: Math.abs(player.speed) * 3.6,
     speedRatio: Math.max(0, player.speed) / CAR_SPEC.maxSpeed,
+    gear: player.speed < -0.5 ? 'R' : Math.abs(player.speed) < 0.5 ? 'N' : String(player.gear),
+    rpm: player.rpm,
+    turbo: player.turbo,
+    boosting: player.boosting,
+    draft: player.draft,
+    delta: lapDelta(),
     cars,
     player,
-    leader: sorted[0],
+    order: sorted,
+    gapTo,
     nearLeft: near.left,
     nearRight: near.right,
-  });
+  }, dt);
 
   /* ---- avisos ---- */
   if (state === 'racing') {
-    if (lastPos != null && pos !== lastPos) {
-      if (pos < lastPos) hud.toast(`ULTRAPASSOU · P${pos}`, 'up', 1500);
-      else hud.toast(`PERDEU POSIÇÃO · P${pos}`, 'down', 1500);
+    // só anuncia posição que se sustenta: lado a lado ela muda a cada instante
+    if (pos !== heldPos) { heldPos = pos; heldFor = 0; }
+    heldFor += dt;
+    if (shownPos == null) shownPos = pos;
+    if (pos !== shownPos && heldFor > 0.9) {
+      hud.toast(pos < shownPos ? `P${pos} ▲` : `P${pos} ▼`, pos < shownPos ? 'up' : 'down', 1300);
+      shownPos = pos;
     }
-    lastPos = pos;
+
+    // contramão
+    const t0 = sample(player.u, 0, _pose);
+    const against = player.dirX * t0.dx + player.dirZ * t0.dz < -0.3 && player.speed > 2;
+    wrongWay = against ? wrongWay + dt : 0;
+    hud.setNotice(wrongWay > 0.8 ? 'CONTRAMÃO' : null);
+
+    if (helpTimer > 0) {
+      helpTimer -= dt;
+      if (helpTimer <= 0) hud.showHelp(false);
+    }
 
     if (player.lapTimes.length > lastLapCount) {
       lastLapCount = player.lapTimes.length;
       const t = player.lapTimes[lastLapCount - 1];
+      if (t === player.bestLap) bestTrace = trace.slice();
+      trace.fill(NaN);
       if (overall != null && t === overall) hud.toast(`MELHOR VOLTA DA PROVA · ${formatTime(t)}`, 'purple', 2400);
       else if (t === player.bestLap) hud.toast(`SUA MELHOR VOLTA · ${formatTime(t)}`, 'up', 2200);
     }
@@ -593,6 +833,39 @@ function updateHud() {
 }
 
 /* ------------------------------------------------------------------ */
+/* Som                                                                 */
+/* ------------------------------------------------------------------ */
+const _voices = [];
+
+function updateAudio() {
+  const rx = -player.dirZ, rz = player.dirX;
+  _voices.length = 0;
+  for (const c of cars) {
+    if (c === player) continue;
+    const dx = c.x - player.x, dz = c.z - player.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 60) continue;
+    const nx = dx / (dist || 1), nz = dz / (dist || 1);
+    const vx = (player.dirX * player.speed - c.dirX * c.speed), vz = (player.dirZ * player.speed - c.dirZ * c.speed);
+    _voices.push({ dist, pan: nx * rx + nz * rz, closing: vx * nx + vz * nz, rpm: c.rpm });
+  }
+  _voices.sort((a, b) => a.dist - b.dist);
+
+  // a torcida cresce nas retas, onde ficam as arquibancadas grandes
+  const x = Math.abs(player.x) / (TRACK.longStraight / 2);
+  audio.update({
+    rpm: state === 'countdown' ? 0.12 + 0.6 * Math.min(1, throttleHeld * 3) : player.rpm,
+    throttle: player.throttle > 0 || (state === 'countdown' && throttleHeld > 0),
+    speed: Math.min(1, Math.abs(player.speed) / CAR_SPEC.maxSpeed),
+    slip: player.slip,
+    offTrack: player.offTrack,
+    boosting: player.boosting,
+    crowd: (state === 'countdown' || state === 'finish' ? 1 : 0.6) * Math.max(0.3, 1.2 - x),
+    rivals: _voices,
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* Loop                                                                */
 /* ------------------------------------------------------------------ */
 function step(dt) {
@@ -601,7 +874,7 @@ function step(dt) {
   // menu e pódio: nada de física, só a câmera girando
   if (state === 'menu' || state === 'podium') {
     orbit += dt * 0.22;
-    audio.update(0, false, false);
+    audio.idle();
     if (state === 'podium') {
       confettiTimer -= dt;
       if (confettiTimer <= 0) {
@@ -610,21 +883,23 @@ function step(dt) {
         effects.confetti(w.x, w.z);
       }
     }
+    const focus = state === 'podium' ? order()[0] : player;
+    updateCamera(dt);
     effects.update(dt, camera);
     scenery.update(dt, state === 'podium' ? 1.6 : 0.3);
-    updateSun();
-    updateCamera(dt);
+    updateSun(focus.rx, focus.rz);
     return;
   }
 
-  // pausado: congela tudo, inclusive a câmera, até apertar enter de novo
+  // pausado: congela tudo, inclusive a câmera
   if (state === 'paused') {
-    audio.update(0, false, false);
+    audio.idle();
     return;
   }
 
   if (state === 'countdown') {
     countdown -= dt;
+    throttleHeld = ctrl.throttle > 0 ? throttleHeld + dt : 0;
     // cinco luzes acendendo de 0,6 em 0,6 s; apagam todas na largada
     const n = countdown > 3.0 ? 0 : Math.min(5, Math.floor((3.0 - countdown) / 0.6) + 1);
     if (n !== lightsOn) {
@@ -637,75 +912,71 @@ function step(dt) {
     } else {
       state = 'racing';
       raceTime = 0;
+      accumulator = 0;
       cars.forEach((c) => { c.lapStart = 0; });
       scenery.startLights(0, true);
       greenUntil = 1.6;
       audio.beep(990, 0.5);
       hud.showCenter('VAI!', '');
+      // largada perfeita: acelerar no último meio segundo, sem queimar antes
+      if (throttleHeld > 0 && throttleHeld < 0.5) {
+        player.speed = 9;
+        player.turbo = Math.min(1, player.turbo + 0.25);
+        hud.toast('LARGADA PERFEITA', 'gold', 1600);
+      }
     }
   } else {
-    raceTime += dt;
-    if (countdown > -0.7) { countdown -= dt; } else if (state === 'racing') { hud.hideCenter(); }
+    if (countdown > -0.7) { countdown -= dt; if (countdown <= -0.7) hud.hideCenter(); }
 
     if (greenUntil > 0) {
       greenUntil -= dt;
       if (greenUntil <= 0) scenery.startLights(0, false);
     }
 
-    player.update(dt, player.finished ? NEUTRAL : ctrl, raceTime);
-
-    for (const d of drivers) {
-      const c = d.car;
-      // quem já cruzou a linha segue circulando devagar (volta de desaceleração).
-      // Parar no meio da pista transformava o carro em obstáculo e engavetava o pelotão.
-      const rb = c.finished
-        ? -0.38
-        : Math.max(-0.05, Math.min(0.06, (player.progress - c.progress) * 0.03));
-      c.update(dt, d.update(dt, cars, rb), raceTime);
-    }
-
-    resolveCollisions();
-
-    for (const c of cars) {
-      if (!c.finished && c.lap >= LAPS) {
-        c.finished = true;
-        c.finishTime = raceTime;
-      }
+    accumulator += dt;
+    while (accumulator >= STEP) {
+      simulate(STEP, ctrl);
+      accumulator -= STEP;
     }
 
     // bandeirada: segura o pódio por um instante para o jogador ver a chegada
     if (state === 'racing' && player.finished) {
       state = 'finish';
-      finishTimer = 2.4;
+      finishTimer = 3;
       audio.beep(880, 0.6);
+      audio.cheer();
+      hud.setNotice(null);
       const place = order().indexOf(player) + 1;
-      hud.toast(place === 1 ? '🏁 VENCEU!' : `🏁 CHEGOU EM P${place}`, place === 1 ? 'gold' : '', 2600);
       hud.showCenter('BANDEIRADA', place === 1 ? 'você venceu a prova' : `${place}º lugar`);
     } else if (state === 'finish') {
       finishTimer -= dt;
-      if (finishTimer <= 0) showPodium();
+      if (finishTimer <= 0) { showPodium(); return; }
     }
   }
+
+  // desenha entre os dois últimos passos de física
+  const alpha = state === 'countdown' ? 1 : accumulator / STEP;
+  for (const c of cars) c.render(alpha, dt);
 
   // efeitos ligados ao jogador
   for (const c of cars) {
-    if (c.wallHit > 0) {
+    if (c.wallHit > 0.04) {
       if (c === player) {
         shake = Math.max(shake, c.wallHit * 0.9);
         audio.crash(c.wallHit);
+        input.rumble(c.wallHit);
       }
       effects.impact(c.wallX ?? c.x, 0.6, c.wallZ ?? c.z, c.wallHit);
-      c.wallHit = 0;
     }
+    c.wallHit = 0;
   }
-  if (player.offTrack && Math.abs(player.speed) > 5) shake = Math.max(shake, 0.12);
-  shake *= Math.exp(-dt * 4);
+  if (player.offTrack && Math.abs(player.speed) > 5) shake = Math.max(shake, 0.1);
+  shake *= Math.exp(-dt * 5);
 
-  audio.update(Math.abs(player.speed) / CAR_SPEC.maxSpeed, player.offTrack, ctrl.throttle > 0 && state === 'racing');
-
-  updateSun();
-  updateCamera(dt);
-  updateHud();
+  updateAudio();
+  updateSun(player.rx + player.dirX * 35, player.rz + player.dirZ * 35);
+  updateCamera(dt, ctrl.back);
+  updateHud(dt);
   effects.update(dt, camera);
   scenery.update(dt, state === 'racing' ? 0.55 : 0.3);
 }
@@ -713,9 +984,11 @@ function step(dt) {
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const raw = Math.max(0, (now - last) / 1000);
   last = now;
-  step(dt);
+  step(Math.min(0.1, raw));
+  wheels.sync();
+  watchPerformance(raw);
   if (useBloom()) postfx.render();
   else renderer.render(scene, camera);
 }
@@ -725,7 +998,15 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   postfx?.setSize(window.innerWidth, window.innerHeight);
+  applyResolution();
 });
 
 showMenu();
-requestAnimationFrame(frame);
+requestAnimationFrame((now) => {
+  last = now;
+  frame(now);
+  window.__indyReady = true;
+  const boot = document.getElementById('boot');
+  boot?.classList.add('done');
+  setTimeout(() => boot?.remove(), 500);
+});

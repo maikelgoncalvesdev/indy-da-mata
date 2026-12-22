@@ -14,7 +14,9 @@ export async function createPostFX(renderer, scene, camera) {
       import('three/addons/postprocessing/OutputPass.js'),
     ]);
 
-    const composer = new EffectComposer(renderer);
+    // o alvo próprio devolve o antisserrilhado que o composer perde por padrão
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    const composer = new EffectComposer(renderer, target);
     composer.addPass(new RenderPass(scene, camera));
 
     const bloom = new UnrealBloomPass(

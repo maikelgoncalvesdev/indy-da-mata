@@ -4,8 +4,8 @@ Releitura em 3D do velho Indy, feita com HTML, JavaScript e three.js.
 Traçado no formato do Indianapolis Motor Speedway — retângulo arredondado com duas
 retas longas (front/back stretch), quatro curvas de 90° e duas retas curtas (*short
 chutes*) — com ~2 km de volta. Câmera atrás do carro e grid de 10 em fila dupla.
-Você escolhe seu piloto entre 12 animais da fauna brasileira e o tamanho da prova
-(3, 5 ou 10 voltas), larga em último e tem 9 CPUs pela frente.
+Você escolhe seu piloto entre 12 animais da fauna brasileira, o tamanho da prova
+(3, 5 ou 10 voltas) e a dificuldade, larga em último e tem 9 CPUs pela frente.
 
 ## Como rodar
 
@@ -17,37 +17,50 @@ node serve.mjs
 # abre http://localhost:5173
 ```
 
+Para jogar no celular, na mesma rede: `node serve.mjs --lan` (sem isso o servidor só
+aceita conexões do próprio computador). A porta é opcional: `node serve.mjs 8080`.
+
 Qualquer outro servidor estático também serve (`npx serve`, `python -m http.server`, Live Server do VS Code).
 
 O three.js vem de CDN (`cdn.jsdelivr.net`), então a primeira execução precisa de internet.
 
 ## Controles
 
-| Tecla | Ação |
-|---|---|
-| `↑` / `W` | acelerar |
-| `↓` / `S` | frear / ré |
-| `←` `→` / `A` `D` | dirigir |
-| `Espaço` | freio de mão |
-| `C` | trocar câmera (perseguição / cabine / afastada) |
-| `M` | ligar/desligar som |
-| `H` | mostrar/ocultar o HUD |
-| `G` | qualidade gráfica (alto / médio / baixo) |
-| `R` | reiniciar a prova |
-| `Enter` | largar / pausar |
+| Tecla | Controle | Ação |
+|---|---|---|
+| `↑` / `W` | RT | acelerar |
+| `↓` / `S` | LT | frear / ré |
+| `←` `→` / `A` `D` | analógico esq. | dirigir |
+| `X` / `E` | A | turbo |
+| `Espaço` | B | freio de mão |
+| `B` | X | olhar para trás |
+| `C` | Y | trocar câmera (perseguição / cabine / afastada) |
+| `Esc` / `Enter` | Start | pausar (e `Enter` larga, no menu) |
+| `M` | | ligar/desligar som |
+| `H` | | mostrar/ocultar os painéis |
+| `G` | | qualidade gráfica (alto / médio / rápido) |
+| `R` | | reiniciar a prova |
 
-Em telas de toque aparecem quatro botões na base (esquerda, direita, freio e gás).
+Em telas de toque aparecem os botões na base e a pausa no alto. O jogo pausa sozinho
+quando a janela perde o foco.
 
 ## Dicas de pilotagem
 
-O carro chega a ~285 km/h nas retas, mas o equilíbrio nas curvas fica em torno de
-215 km/h: curvar rouba velocidade. Levante o pé na entrada, faça a curva por dentro
-e volte a acelerar na saída. Sair do asfalto para a grama derruba muito a velocidade,
-e o muro tira mais da metade dela.
+O kart chega a ~285 km/h, mas o pneu só segura ~250 km/h no meio da curva. Além disso
+ele escorrega, solta fumaça e perde tempo: fora da linha ideal, **aliviar o pé é mais
+rápido** que fazer a curva embaixo.
 
-A faixa escura de borracha no asfalto (o *groove*) marca a linha de corrida ideal:
-ela abre para fora nas retas e fecha por dentro nas curvas. Seguir o groove é seguir
-o traçado rápido.
+- **Linha ideal**: a faixa escura de borracha no asfalto (o *groove*) é calculada como
+  o traçado de curvatura mínima — abre na reta, tangencia por dentro, abre de novo.
+  Seguindo por ela dá para carregar bem mais velocidade.
+- **Vácuo**: colado atrás de outro kart você ganha até 6,5% de velocidade final, e o
+  turbo recarrega até quatro vezes mais rápido. O indicador VÁCUO acende no painel.
+- **Turbo**: o tanque cheio dura 3,5 s. O melhor uso é sair do vácuo já com ele aceso.
+- **Largada perfeita**: comece a acelerar no último meio segundo da contagem.
+- Sair para a grama derruba a velocidade; no muro, a perda depende do ângulo.
+
+O painel DELTA compara a volta atual com a sua melhor, no mesmo ponto da pista. A melhor
+volta e a melhor prova de cada combinação de voltas e dificuldade ficam salvas.
 
 ## Qualidade gráfica
 
@@ -60,8 +73,12 @@ dois.
 | Nível | Bloom | Céu iluminando | Sombras | Resolução |
 |---|---|---|---|---|
 | alto | sim | sim | 2048 | até 2× |
-| médio | não | sim | 1024 | até 1,5× |
-| **rápido** (padrão) | não | não | 1024 | 1× |
+| **médio** (padrão) | não | sim | 1024 | até 1,5× |
+| rápido | não | não | 1024 | 1× |
+
+Se a placa não der conta durante a corrida, o jogo desce para o rápido sozinho e, no
+limite, reduz a resolução. Escolher um nível com `G` fixa a escolha (só a resolução
+continua se ajustando).
 
 No nível rápido a luz ambiente é reforçada para cobrir o que o céu deixa de
 iluminar, então os karts ficam um pouco mais foscos, mas nada some. O bloom vem
@@ -74,37 +91,42 @@ renderiza sem ele.
 index.html        markup + HUD + importmap do three.js
 css/style.css     HUD (painéis, tacômetro, minimapa, telas de largada e resultado)
 serve.mjs         servidor estático sem dependências
-src/track.js      matemática do oval (posição/progresso/curvatura), geometria e groove
-src/car.js        modelo 3D do kart + piloto-animal e física
-src/ai.js         piloto da CPU (linha de corrida, limite de curva, ultrapassagem)
-src/input.js      teclado e botões de toque
-src/scenery.js    céu, chão, arquibancadas, boxes, pit lane, torre de bandeirada, postes, mata
+src/track.js      matemática do oval, linha de corrida ideal, geometria, muros e alambrado
+src/car.js        modelo 3D do kart + piloto-animal, física, vácuo e batidas
+src/ai.js         piloto da CPU (perfil de velocidade, escolha de faixa, turbo) e dificuldades
+src/input.js      teclado, controle e botões de toque
+src/scenery.js    céu, serras, arquibancadas, boxes, pit lane, torre de bandeirada, mata, miolo
 src/effects.js    fumaça de pneu, poeira, faíscas e marcas no asfalto
 src/portraits.js  retratos 3D dos animais, gerados uma vez no boot para a interface
 src/meshutil.js   fusão de geometrias por material (corta draw calls)
 src/postfx.js     bloom opcional (addons do three, com fallback)
 src/hud.js        painéis, tacômetro, minimapa, avisos e telas
 src/audio.js      motor e efeitos sintetizados (sem arquivos de áudio)
-src/main.js       montagem da cena, luz, câmeras e regras da prova
+src/main.js       montagem da cena, luz, câmeras, regras da prova e recordes
 ```
 
 ## Ajustes rápidos
 
 - Tamanho da corrida: `LAP_OPTIONS` no topo de [src/main.js](src/main.js) — os
   valores viram os botões do menu, e o escolhido fica salvo no `localStorage`.
-  A volta tem ~2 km e leva ~33 s, então 3 voltas ≈ 1 min 40 e 10 voltas ≈ 5 min 30
+  A volta tem ~2 km e leva ~28 s, então 3 voltas ≈ 1 min 30 e 10 voltas ≈ 4 min 50
 - Formato e tamanho da pista: `TRACK` no topo de [src/track.js](src/track.js)
   (`longStraight`, `shortChute`, `radius`, `width`) — a geometria toda é derivada desses
   quatro números
 - Grid: `CPU_COUNT` e a lista `ANIMALS` em [src/main.js](src/main.js) — cada animal é um
-  piloto (nome, cor, formato da cabeça). `skill` regula a velocidade de curva da CPU:
-  0.95 ≈ 17,6 s por volta, 0.83 ≈ 18,4 s. O jogador larga sempre em último
-- Física do carro: `CAR_SPEC` em [src/car.js](src/car.js)
+  piloto (nome, número, cor, formato da cabeça). O jogador larga sempre em último
+- Dificuldade: `DIFFICULTIES` em [src/ai.js](src/ai.js) — aderência usada nas curvas,
+  velocidade final, elástico e uso do turbo
+- Física do carro: `CAR_SPEC` em [src/car.js](src/car.js) (`latGrip` é a aderência em
+  curva; `draftTop` e `turboTop`, os ganhos de vácuo e turbo). Ela roda em passo fixo de
+  120 Hz, então se comporta igual em qualquer taxa de quadros
 - Hora do dia: `SUN_DIR` e o gradiente de `skyTexture()` em
   [src/scenery.js](src/scenery.js), mais a cor/intensidade do `sun` e o
   `toneMappingExposure` em [src/main.js](src/main.js)
 - Linha de corrida (e portanto o desenho do groove e o traçado da CPU):
-  `racingLineLat()` em [src/track.js](src/track.js)
+  `solveRacingLine()` em [src/track.js](src/track.js) — recalculada sozinha a cada carga,
+  mesmo que você mude o formato da pista
+- Patrocinadores do muro: `SPONSORS` em [src/track.js](src/track.js)
 - Pit lane: `PIT` em [src/track.js](src/track.js) — onde a bifurcação começa e
   termina (em metros a partir da linha de chegada), onde o muro divisor entra e
   sai, e o número de garagens. A largura acompanha `TRACK.width`; o apron e o

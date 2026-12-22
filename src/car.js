@@ -1,23 +1,35 @@
 import * as THREE from 'three';
-import { TRACK, PERIMETER, PIT, sample, project, signedMeters, pitBounds, pitDivided } from './track.js';
-import { flattenByMaterial } from './meshutil.js';
+import { TRACK, PIT, sample, project, signedMeters, pitBounds, pitDivided } from './track.js';
+import { flattenByMaterial, disposeTree } from './meshutil.js';
 
 export const CAR_SPEC = {
-  maxSpeed: 79,        // m/s  (~285 km/h) — só nas retas
+  maxSpeed: 79,        // m/s  (~285 km/h) — sem vácuo nem turbo
   maxReverse: 9,
   accel: 26,           // m/s² a velocidade zero; cai linearmente até 0 na máxima
-  brake: 40,
+  brake: 38,
   reverse: 12,
   coast: 0.10,         // freio-motor proporcional a v (só fora do acelerador)
   roll: 2.0,
   offDrag: 0.30,       // arrasto extra fora do asfalto
   offRoll: 6.0,
-  turn: 2.0,           // rad/s no esterço máximo
-  corneringDrag: 0.16, // curva rouba velocidade: equilíbrio ~60 m/s nas curvas
-  handbrake: 26,
+  turn: 2.0,           // rad/s no esterço máximo em baixa
+  latGrip: 40,         // m/s² que o pneu segura de lado; acima disso, escorrega
+  overSteer: 1.14,     // esterço máximo em alta pede um pouco mais que o pneu dá
+  corneringDrag: 0.06, // curva rouba velocidade
+  scrub: 9,            // arrasto do pneu escorregando
+  handbrake: 20,
+  draftTop: 0.065,     // ganho de velocidade final no vácuo cheio
+  turboTop: 0.07,      // ganho de velocidade final com turbo
+  turboAccel: 7,
+  turboDrain: 1 / 3.5, // tanque cheio dura 3,5 s
+  turboFill: 1 / 28,   // recarga passiva
+  turboDraft: 1 / 9,   // recarga extra andando no vácuo
   halfWidth: 1.05,
-  halfLength: 2.5,
+  halfLength: 1.85,
 };
+
+/** Relação de marchas: fração da velocidade máxima em que cada uma termina. */
+const GEARS = [0.17, 0.32, 0.48, 0.65, 0.83, 1.08];
 
 const _p = {};
 const _s = {};
@@ -287,14 +299,15 @@ export function torsoGeometry(r = 0.52) {
 export function animalMaterials(animal) {
   const kind = animal.kind || 'felino';
   const { coat, tail } = SPECIES[kind] ?? SPECIES.felino;
+  const flat = (o) => Object.assign(new THREE.MeshStandardMaterial(o), { userData: { batch: 'matte' } });
   return {
     kind, coat, tail,
     fur: new THREE.MeshStandardMaterial({
       color: animal.color, map: furTexture(coat, !!animal.spots), roughness: 0.88, metalness: 0.02,
     }),
-    accMat: new THREE.MeshStandardMaterial({ color: animal.accent ?? 0x2a2018, roughness: 0.7, metalness: 0.05 }),
-    white: new THREE.MeshStandardMaterial({ color: 0xf4f4f4, roughness: 0.5 }),
-    black: new THREE.MeshStandardMaterial({ color: 0x101014, roughness: 0.45 }),
+    accMat: flat({ color: animal.accent ?? 0x2a2018, roughness: 0.7, metalness: 0.05 }),
+    white: flat({ color: 0xf4f4f4, roughness: 0.5 }),
+    black: flat({ color: 0x101014, roughness: 0.45 }),
   };
 }
 
@@ -672,12 +685,19 @@ function buildCarMesh(color, animal = {}) {
   const { coat, fur, accMat, white, black } = mats;
 
   const g = new THREE.Group();
-  const kartMat = new THREE.MeshStandardMaterial({ color, roughness: 0.4, metalness: 0.35 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x14171c, roughness: 0.6, metalness: 0.2 });
-  const rubber = new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.95 });
-  const chrome = new THREE.MeshStandardMaterial({ color: 0xb9c2cc, roughness: 0.25, metalness: 0.9 });
+  // tudo menos rodas e sombra: inclina na curva e mergulha na freada
+  const body = new THREE.Group();
+  body.userData.dynamic = true;
+  g.add(body);
 
-  const add = (geo, mat, x, y, z, parent = g) => {
+  const kartMat = new THREE.MeshStandardMaterial({ color, roughness: 0.32, metalness: 0.25 });
+  const trim = new THREE.MeshStandardMaterial({ color: trimColor(color), roughness: 0.4, metalness: 0.1 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x14171c, roughness: 0.6, metalness: 0.2 });
+  const chrome = CHROME;
+  kartMat.userData.batch = trim.userData.batch = 'gloss';
+  dark.userData.batch = 'matte';
+
+  const add = (geo, mat, x, y, z, parent = body) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
     m.castShadow = true;
@@ -694,6 +714,17 @@ function buildCarMesh(color, animal = {}) {
   const nose = add(new THREE.CylinderGeometry(0.18, 0.52, 0.85, 4), kartMat, 0, 0.38, 1.3);
   nose.rotation.set(Math.PI / 2, Math.PI / 4, 0);
   nose.scale.set(1, 1, 0.5);
+
+  // carenagem frontal larga, com faixa e número: é o rosto do kart
+  const fairing = add(new THREE.CapsuleGeometry(0.17, 1.15, 4, 12), kartMat, 0, 0.42, 1.52);
+  fairing.rotation.z = Math.PI / 2;
+  fairing.scale.set(1, 1, 1.25);
+  const shield = add(new THREE.BoxGeometry(0.56, 0.5, 0.06), kartMat, 0, 0.72, 1.12);
+  shield.rotation.x = -0.75;
+  const plate = numberMaterial(animal.num ?? 0);
+  const front = add(new THREE.PlaneGeometry(0.42, 0.42), plate, 0, 0.76, 1.15);
+  front.rotation.x = -0.75;
+  front.castShadow = false;
 
   // para-choques tubulares
   const bumper = (z, len) => {
@@ -713,6 +744,8 @@ function buildCarMesh(color, animal = {}) {
     const pod = add(new THREE.CapsuleGeometry(0.20, 1.5, 3, 10), kartMat, sx * 0.84, 0.40, -0.15);
     pod.rotation.x = Math.PI / 2;
     pod.scale.set(1, 1, 0.72);
+    const stripe = add(new THREE.BoxGeometry(0.03, 0.09, 1.35), trim, sx * 1.035, 0.42, -0.15);
+    stripe.castShadow = false;
     add(new THREE.CylinderGeometry(0.045, 0.045, 0.42, 6), chrome, sx * 0.6, 0.40, 0.45).rotation.z = Math.PI / 2;
     add(new THREE.CylinderGeometry(0.045, 0.045, 0.42, 6), chrome, sx * 0.6, 0.40, -0.75).rotation.z = Math.PI / 2;
   }
@@ -740,6 +773,24 @@ function buildCarMesh(color, animal = {}) {
     add(new THREE.BoxGeometry(0.06, 0.42, 0.22), kartMat, sx * 0.5, 1.02, -1.5);
   }
 
+  add(new THREE.BoxGeometry(1.17, 0.075, 0.09), trim, 0, 1.222, -1.62);     // borda da asa
+  const rear = add(new THREE.PlaneGeometry(0.46, 0.46), plate, 0, 0.84, -1.36); // número atrás do banco
+  rear.rotation.y = Math.PI;
+  rear.castShadow = false;
+
+  // luz de freio, sob a asa
+  const brakeLight = new THREE.MeshStandardMaterial({
+    color: 0x5a0d0a, emissive: 0xff2a1a, emissiveIntensity: 0.25, roughness: 0.5,
+  });
+  add(new THREE.BoxGeometry(0.62, 0.08, 0.05), brakeLight, 0, 1.13, -1.63).castShadow = false;
+
+  // chama do turbo, na boca do escape
+  const flame = new THREE.Mesh(flameGeometry(), flameMaterial());
+  flame.userData.dynamic = true;
+  flame.position.set(0.72, 1.02, -2.08);
+  flame.visible = false;
+  body.add(flame);
+
   // coluna de direção
   add(new THREE.CylinderGeometry(0.045, 0.045, 0.75, 8), chrome, 0, 0.70, 0.52).rotation.x = 0.6;
 
@@ -758,15 +809,15 @@ function buildCarMesh(color, animal = {}) {
     spoke.rotation.z = -i * 2.094;
     steerRing.add(spoke);
   }
-  steerRing.add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.06, 10), chrome).rotateX(Math.PI / 2));
+  steerRing.add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.06, 10), trim).rotateX(Math.PI / 2));
   flattenByMaterial(steerRing); // aro + raios + cubo viram 2 peças
   steerHub.add(steerRing);
-  g.add(steerHub);
+  body.add(steerHub);
 
   // --- PILOTO-ANIMAL (grande) ---
   const driver = new THREE.Group();
   driver.position.set(0, 0, -0.5);
-  g.add(driver);
+  body.add(driver);
 
   // tronco
   add(torsoGeometry(0.52), fur, 0, 0.98, 0, driver);
@@ -805,70 +856,27 @@ function buildCarMesh(color, animal = {}) {
   driver.add(head);
   addAnimalHead(head, mats);
 
-  /**
-   * Roda em dois níveis: `hub` esterça em Y, `spin` gira em X dentro dele.
-   * Num grupo só, as duas rotações se compõem na ordem errada e a roda
-   * bamboleia quando o volante está virado, em vez de girar no próprio eixo.
-   */
+  // As rodas aqui são só transformações: `hub` esterça em Y, `spin` gira em X
+  // dentro dele (num grupo só, a roda bambolearia com o volante virado). Quem
+  // desenha as 40 rodas do grid é o WheelField.
   const wheels = [];
-  const mkWheel = (x, z, r, width, front) => {
+  for (const [type, x, z] of [['front', 0.86, 1.12], ['front', -0.86, 1.12], ['rear', 0.94, -1.20], ['rear', -0.94, -1.20]]) {
+    const { r } = WHEELS[type];
     const hub = new THREE.Group();
-    hub.userData.dynamic = true;
-    hub.position.set(x, r, z);
-
     const spin = new THREE.Group();
-    spin.userData.dynamic = true;
+    hub.position.set(x, r, z);
     hub.add(spin);
-
-    // pneu revolucionado: ombro chanfrado e parede lateral reta, em vez do
-    // cilindro de bordas vivas
-    const half = width / 2;
-    const sh = r * 0.13;
-    const tyre = new THREE.Mesh(new THREE.LatheGeometry([
-      new THREE.Vector2(r * 0.5, -half),
-      new THREE.Vector2(r * 0.9, -half),
-      new THREE.Vector2(r, -half + sh),
-      new THREE.Vector2(r, half - sh),
-      new THREE.Vector2(r * 0.9, half),
-      new THREE.Vector2(r * 0.5, half),
-    ], 18), rubber);
-    tyre.rotation.z = Math.PI / 2;
-    tyre.castShadow = true;
-    spin.add(tyre);
-
-    // aro: disco, raios e porca central
-    const rimR = r * 0.54;
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(rimR, rimR, width * 0.86, 16), chrome);
-    disc.rotation.z = Math.PI / 2;
-    spin.add(disc);
-    for (let i = 0; i < 4; i++) {
-      const spoke = new THREE.Mesh(new THREE.BoxGeometry(width * 0.95, rimR * 1.75, 0.05), chrome);
-      spoke.rotation.x = (i / 4) * Math.PI;
-      spin.add(spoke);
-    }
-    const nut = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.3, rimR * 0.3, width * 0.95, 8), dark);
-    nut.rotation.z = Math.PI / 2;
-    spin.add(nut);
-
-    flattenByMaterial(spin); // 4 peças viram 2 (borracha + cromo)
-
-    hub.userData.front = front;
-    hub.userData.spin = spin;
-    hub.userData.radius = r;
     g.add(hub);
+    Object.assign(hub.userData, { front: type === 'front', type, spin, radius: r });
     wheels.push(hub);
-  };
-  mkWheel(0.86, 1.12, 0.32, 0.30, true);
-  mkWheel(-0.86, 1.12, 0.32, 0.30, true);
-  mkWheel(0.94, -1.20, 0.42, 0.46, false);
-  mkWheel(-0.94, -1.20, 0.42, 0.46, false);
+  }
 
   // sombra de contato: mancha escura logo abaixo do kart. A sombra do sol é
   // rasante e distante; sem isto o carro parece flutuar em alguns ângulos.
   const blob = new THREE.Mesh(
     new THREE.CircleGeometry(1.9, 20),
     new THREE.MeshBasicMaterial({
-      map: blobTexture(), transparent: true, depthWrite: false, opacity: 0.5,
+      map: blobTexture(), transparent: true, depthWrite: false, opacity: 0.8,
     })
   );
   blob.userData.dynamic = true; // transparente: fica fora do merge
@@ -878,12 +886,146 @@ function buildCarMesh(color, animal = {}) {
   blob.renderOrder = 3;
   g.add(blob);
 
-  flattenByMaterial(g);
+  flattenByMaterial(body);
+  // tubos cromados, placa e luz são finos demais para fazer falta na sombra
+  for (const m of body.children) {
+    if (m.isMesh && (m.material === chrome || m.material === plate || m.material === brakeLight)) m.castShadow = false;
+  }
 
-  g.userData.wheels = wheels;
-  g.userData.steerRing = steerRing;
+  Object.assign(g.userData, { body, wheels, steerRing, brakeLight, flame });
   return g;
 }
+
+/** Cromado único para todos os karts e rodas. */
+const CHROME = new THREE.MeshStandardMaterial({ color: 0xb9c2cc, roughness: 0.25, metalness: 0.9 });
+CHROME.userData.shared = true;
+
+const WHEELS = { front: { r: 0.32, width: 0.30 }, rear: { r: 0.42, width: 0.46 } };
+
+/** Uma roda completa, já fundida em borracha + cromo. */
+function wheelProto({ r, width }) {
+  const spin = new THREE.Group();
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x17171a });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x14171c });
+  rubber.userData.batch = dark.userData.batch = 'matte';
+
+  // pneu revolucionado: ombro chanfrado e parede lateral reta, em vez do
+  // cilindro de bordas vivas
+  const half = width / 2;
+  const sh = r * 0.13;
+  const tyre = new THREE.Mesh(new THREE.LatheGeometry([
+    new THREE.Vector2(r * 0.5, -half),
+    new THREE.Vector2(r * 0.9, -half),
+    new THREE.Vector2(r, -half + sh),
+    new THREE.Vector2(r, half - sh),
+    new THREE.Vector2(r * 0.9, half),
+    new THREE.Vector2(r * 0.5, half),
+  ], 18), rubber);
+  tyre.rotation.z = Math.PI / 2;
+  tyre.castShadow = true;
+  spin.add(tyre);
+
+  // aro: disco, raios e porca central
+  const rimR = r * 0.54;
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(rimR, rimR, width * 0.86, 16), CHROME);
+  disc.rotation.z = Math.PI / 2;
+  spin.add(disc);
+  for (let i = 0; i < 4; i++) {
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(width * 0.95, rimR * 1.75, 0.05), CHROME);
+    spoke.rotation.x = (i / 4) * Math.PI;
+    spin.add(spoke);
+  }
+  const nut = new THREE.Mesh(new THREE.CylinderGeometry(rimR * 0.3, rimR * 0.3, width * 0.95, 8), dark);
+  nut.rotation.z = Math.PI / 2;
+  spin.add(nut);
+  return flattenByMaterial(spin);
+}
+
+/**
+ * Desenha as rodas de todos os karts em quatro draw calls. Chame `sync` uma
+ * vez por quadro, depois de posicionar os carros.
+ */
+export class WheelField {
+  constructor(scene, cars) {
+    this.cars = cars;
+    this.sets = {};
+    for (const [type, spec] of Object.entries(WHEELS)) {
+      this.sets[type] = wheelProto(spec).children.map((m) => {
+        const inst = new THREE.InstancedMesh(m.geometry, m.material, cars.length * 2);
+        inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        inst.castShadow = m.castShadow;
+        inst.frustumCulled = false; // as instâncias se espalham pela pista toda
+        scene.add(inst);
+        return inst;
+      });
+    }
+  }
+
+  sync() {
+    const n = { front: 0, rear: 0 };
+    for (const c of this.cars) {
+      c.mesh.updateMatrixWorld();
+      for (const w of c.wheels) {
+        const { type, spin } = w.userData;
+        const i = n[type]++;
+        for (const inst of this.sets[type]) inst.setMatrixAt(i, spin.matrixWorld);
+      }
+    }
+    for (const set of Object.values(this.sets)) for (const inst of set) inst.instanceMatrix.needsUpdate = true;
+  }
+}
+
+/** Cor de contraste das faixas: clara em kart escuro, escura em kart claro. */
+function trimColor(color) {
+  const c = new THREE.Color(color);
+  return c.r * 0.3 + c.g * 0.6 + c.b * 0.1 > 0.3 ? 0x1b1e24 : 0xf2efe6;
+}
+
+/** Placa redonda com o número do piloto. */
+function numberMaterial(num) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f6f3ea';
+  g.beginPath();
+  g.arc(64, 64, 60, 0, Math.PI * 2);
+  g.fill();
+  g.lineWidth = 6;
+  g.strokeStyle = '#15181d';
+  g.stroke();
+  g.fillStyle = '#15181d';
+  g.font = '900 76px "Segoe UI", system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(String(num), 64, 69);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  const m = new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, roughness: 0.6 });
+  m.addEventListener('dispose', () => t.dispose());
+  return m;
+}
+
+/** Cone aberto apontando para trás, claro na base e transparente na ponta. */
+function flameGeometry() {
+  const g = new THREE.ConeGeometry(0.15, 1, 10, 4, true);
+  g.rotateX(-Math.PI / 2);
+  g.translate(0, 0, -0.5);
+  const p = g.attributes.position;
+  const col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const t = Math.min(1, -p.getZ(i));
+    const k = (1 - t) * (1 - t);
+    col.set([1.6 * (1 - t), 0.75 * k, 0.9 * k * k + 0.12 * (1 - t)], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
+const flameMaterial = () => new THREE.MeshBasicMaterial({
+  vertexColors: true, transparent: true, blending: THREE.AdditiveBlending,
+  depthWrite: false, side: THREE.DoubleSide,
+});
 
 let _blobTex = null;
 function blobTexture() {
@@ -912,14 +1054,23 @@ export class Car {
     this.spec = spec;
     this.mesh = buildCarMesh(color, animal);
     this.wheels = this.mesh.userData.wheels;
+    this.roll = 0;
+    this.pitch = 0;
+    this.clear();
+  }
 
+  /** Estado de início de prova. */
+  clear() {
     this.x = 0; this.z = 0;
     this.heading = 0;
-    this.speed = 0;
+    this.speed = 0;        // componente da velocidade na direção do bico
+    this.side = 0;         // componente para a direita: é o carro escorregando
+    this.accel = 0;        // aceleração do último passo, para o corpo mergulhar
     this.steer = 0;
     this.lateral = 0;
     this.u = 0; this.prevU = 0;
-    this.lap = 0;
+    this.lap = -1;         // vira 0 ao cruzar a linha na largada
+    this.maxLap = -1;      // maior volta já alcançada: ré na linha não conta volta
     this.progress = 0;
     this.offTrack = false;
     this.wallHit = 0;
@@ -928,21 +1079,42 @@ export class Car {
     this.bestLap = null;
     this.finished = false;
     this.finishTime = null;
-    // lidos pelos efeitos visuais: quanto o pneu escorrega (0..1) e se o
-    // freio de mão está acionado
-    this.slip = 0;
+    // lidos pelos efeitos, pelo som e pelo HUD
+    this.slip = 0;         // 0..1, quanto o pneu passou do limite
     this.handbrake = false;
-    this.inPit = false;   // true quando o carro está do lado dos boxes do muro
+    this.draft = 0;        // 0..1, vácuo do carro da frente
+    this.turbo = 0.5;      // 0..1, carga do turbo
+    this.boosting = false;
+    this.throttle = 0;
+    this.braking = false;
+    this.inPit = false;    // true quando o carro está do lado dos boxes do muro
+    // pose anterior e pose desenhada (interpolada entre dois passos de física)
+    this.px = this.rx = 0; this.pz = this.rz = 0; this.ph = this.rh = 0;
   }
 
   get dirX() { return Math.cos(this.heading); }
   get dirZ() { return Math.sin(this.heading); }
 
+  /** Marcha atual (1..6) e giro do motor dentro dela (0..1). */
+  get gear() {
+    const r = Math.abs(this.speed) / this.spec.maxSpeed;
+    const i = GEARS.findIndex((g) => r < g);
+    return i < 0 ? GEARS.length : i + 1;
+  }
+  get rpm() {
+    const r = Math.abs(this.speed) / this.spec.maxSpeed;
+    const i = this.gear - 1;
+    // o giro cai ao trocar de marcha, mas não volta para a lenta
+    const floor = i === 0 ? 0.12 : 0.5;
+    const lo = i === 0 ? 0 : GEARS[i - 1];
+    return Math.min(1, floor + (1 - floor) * ((r - lo) / (GEARS[i] - lo)));
+  }
+
   /** Troca o piloto sem recriar o objeto: reconstrói a malha no mesmo lugar. */
   setAppearance(animal) {
     const parent = this.mesh.parent;
     parent?.remove(this.mesh);
-    this.mesh.traverse((o) => { if (o.isMesh) o.geometry?.dispose(); });
+    disposeTree(this.mesh);
 
     this.animal = animal;
     this.color = animal.color;
@@ -950,36 +1122,36 @@ export class Car {
     this.mesh = buildCarMesh(animal.color, animal);
     this.wheels = this.mesh.userData.wheels;
     parent?.add(this.mesh);
-    this.syncMesh();
+    this.render(1);
   }
 
   reset(u, lateral) {
+    this.clear();
     sample(u, lateral, _s);
     this.x = _s.x; this.z = _s.z;
     this.heading = Math.atan2(_s.dz, _s.dx);
-    this.speed = 0;
-    this.steer = 0;
-    this.lap = -1; // vira 0 ao cruzar a linha (largada) e conta a partir daí
-    this.lapTimes = [];
-    this.bestLap = null;
-    this.finished = false;
-    this.finishTime = null;
-    this.lapStart = 0;
-    this.wallHit = 0;
-    this.slip = 0;
-    this.handbrake = false;
-    this.inPit = false;
     project(this.x, this.z, _p);
     this.u = this.prevU = _p.u;
     this.lateral = _p.lateral;
     this.progress = this.lap + _p.u;
-    this.syncMesh();
+    this.snapshot();
+    this.roll = this.pitch = 0;
+    this.render(1);
   }
 
-  /** ctrl: { throttle, brake, steer, handbrake } */
+  /** Guarda a pose antes de um passo de física (ver `render`). */
+  snapshot() { this.px = this.x; this.pz = this.z; this.ph = this.heading; }
+
+  /** Soma um impulso (vetor do mundo) à velocidade do carro. */
+  push(ix, iz) {
+    const dx = this.dirX, dz = this.dirZ;
+    this.speed += ix * dx + iz * dz;
+    this.side += -ix * dz + iz * dx;
+  }
+
+  /** ctrl: { throttle, brake, steer, handbrake, boost } — `raceTime` é o fim do passo */
   update(dt, ctrl, raceTime) {
     const S = this.spec;
-    // a pit lane é asfalto como a pista: quem entra nos boxes não é penalizado
     // a pit lane é asfalto contíguo à pista, então não há margem entre as duas
     const pit = pitBounds(signedMeters(this.u));
     const onAsphalt = Math.abs(this.lateral) <= TRACK.halfWidth - 0.3
@@ -988,12 +1160,24 @@ export class Car {
     const grip = onAsphalt ? 1 : 0.45;
 
     const v = this.speed;
-    const ratio = Math.max(0, v) / S.maxSpeed;
+    this.throttle = ctrl.throttle;
+    this.braking = ctrl.brake > 0 && v > 0.6;
+
+    // --- turbo: tanque pequeno, que recarrega mais rápido no vácuo ---
+    this.boosting = !!ctrl.boost && this.turbo > 0 && ctrl.throttle > 0 && onAsphalt
+      && (this.boosting || this.turbo > 0.12); // evita gaguejar no fim do tanque
+    this.turbo += this.boosting
+      ? -S.turboDrain * dt
+      : (S.turboFill + S.turboDraft * this.draft) * dt;
+    this.turbo = Math.max(0, Math.min(1, this.turbo));
 
     // --- longitudinal ---
+    const top = S.maxSpeed * (1 + S.draftTop * this.draft + (this.boosting ? S.turboTop : 0));
+    const ratio = Math.max(0, v) / top;
     let a = 0;
     if (ctrl.throttle > 0) {
-      a += S.accel * ctrl.throttle * Math.max(0, 1 - ratio) * (onAsphalt ? 1 : 0.4);
+      // sem o teto em 0: ao sair do vácuo o ar empurra o carro de volta à final
+      a += (S.accel + (this.boosting ? S.turboAccel : 0)) * ctrl.throttle * (1 - ratio) * (onAsphalt ? 1 : 0.4);
     }
     if (ctrl.brake > 0) {
       if (v > 0.6) a -= S.brake * ctrl.brake * grip;
@@ -1006,30 +1190,48 @@ export class Car {
       if (!onAsphalt) a -= Math.sign(v) * (S.offDrag * Math.abs(v) + S.offRoll);
     }
     if (!ctrl.throttle && !ctrl.brake && Math.abs(v) < 0.4) { this.speed = 0; a = 0; }
+    this.accel += (a - this.accel) * Math.min(1, dt * 10);
 
-    this.speed += a * dt;
-    this.speed = Math.max(-S.maxReverse, Math.min(S.maxSpeed, this.speed));
+    this.speed = Math.max(-S.maxReverse, this.speed + a * dt);
 
-    // --- direção ---
+    // --- direção: em alta, o que limita a curva é o pneu, não o volante ---
     this.steer += (ctrl.steer - this.steer) * Math.min(1, dt * 8);
-    const speedFactor = Math.min(1, Math.abs(this.speed) / 8) * (1 - 0.45 * ratio);
-    const dirSign = this.speed >= 0 ? 1 : -1;
-    const extra = ctrl.handbrake ? 1.5 : 1;
-    const angular = this.steer * S.turn * speedFactor * grip * dirSign * extra;
-    this.heading = wrapAngle(this.heading + angular * dt);
+    const abs = Math.abs(this.speed);
+    const hold = S.latGrip * grip * (ctrl.handbrake ? 0.55 : 1);
+    let yawMax = Math.min(S.turn * Math.min(1, abs / 8), (S.latGrip * S.overSteer) / Math.max(1, abs));
+    if (ctrl.handbrake) yawMax *= 1.5;
+    const yaw = this.steer * yawMax * (onAsphalt ? 1 : 0.7) * (this.speed >= 0 ? 1 : -1);
 
-    // curva rouba velocidade (obriga a levantar o pé nas curvas)
-    this.speed -= Math.abs(angular) * Math.abs(this.speed) * S.corneringDrag * dt;
+    // o carro gira, mas a velocidade continua apontando para onde ia; quem a
+    // traz de volta é o pneu, até o limite de aderência
+    const da = yaw * dt, cos = Math.cos(da), sin = Math.sin(da);
+    this.heading = wrapAngle(this.heading + da);
+    const f = this.speed * cos + this.side * sin;
+    let s = -this.speed * sin + this.side * cos;
+    const demand = Math.abs(s) / dt;
+    s -= Math.sign(s) * Math.min(Math.abs(s), hold * dt);
+    this.side = s;
+    this.speed = f - Math.sign(f) * Math.min(
+      Math.abs(f),
+      (Math.abs(yaw) * Math.abs(f) * S.corneringDrag + (Math.abs(s) > 0.05 ? S.scrub * Math.min(1, Math.abs(s) / 5) : 0)) * dt
+    );
 
-    // aceleração lateral normalizada — vira fumaça de pneu e marca no asfalto
+    // 0 até ~80% da aderência; 1 quando o pneu solta de vez
     this.handbrake = !!ctrl.handbrake;
-    this.slip = Math.min(1, (Math.abs(angular) * Math.abs(this.speed)) / 34);
+    this.slip = Math.max(0, Math.min(1, (demand / hold - 0.8) * 1.4 + Math.abs(s) * 0.12));
 
     // --- integração ---
-    this.x += Math.cos(this.heading) * this.speed * dt;
-    this.z += Math.sin(this.heading) * this.speed * dt;
+    const dx = this.dirX, dz = this.dirZ;
+    this.x += (dx * this.speed - dz * this.side) * dt;
+    this.z += (dz * this.speed + dx * this.side) * dt;
 
-    // --- pista: progresso, laterais e muros ---
+    this.constrain();
+    this.countLap(dt, raceTime);
+  }
+
+  /** Projeta o carro na pista e o segura do lado de dentro dos muros. */
+  constrain() {
+    const S = this.spec;
     project(this.x, this.z, _p);
     this.u = _p.u;
     this.lateral = _p.lateral;
@@ -1047,52 +1249,91 @@ export class Car {
 
     const hiLim = hi - S.halfWidth;
     const loLim = lo + S.halfWidth;
-    if (this.lateral > hiLim || this.lateral < loLim) {
-      const clamped = this.lateral > hiLim ? hiLim : loLim;
-      const sgn = this.lateral > hiLim ? 1 : -1;
-      sample(this.u, clamped, _s);
-      this.x = _s.x; this.z = _s.z;
-      this.lateral = clamped;
-      const trackHeading = Math.atan2(_s.dz, _s.dx);
-      const diff = wrapAngle(trackHeading - this.heading);
-      this.heading = wrapAngle(this.heading + diff * 0.6);
-      const impact = Math.min(1, Math.abs(diff) * 1.6);
-      this.speed *= 1 - 0.55 * impact;
-      this.wallHit = Math.max(this.wallHit, impact);
-      // ponto de contato, para as faíscas saírem do muro e não do centro do kart
-      this.wallX = _s.x + _s.nx * sgn * S.halfWidth;
-      this.wallZ = _s.z + _s.nz * sgn * S.halfWidth;
-    }
+    if (this.lateral <= hiLim && this.lateral >= loLim) return;
 
-    // --- contagem de voltas ---
+    const sgn = this.lateral > hiLim ? 1 : -1;
+    const clamped = sgn > 0 ? hiLim : loLim;
+    sample(this.u, clamped, _s);
+    this.x = _s.x; this.z = _s.z;
+    this.lateral = clamped;
+
+    // velocidade contra o muro: volta um pouco, e raspar custa velocidade
+    const dx = this.dirX, dz = this.dirZ;
+    const vx = dx * this.speed - dz * this.side, vz = dz * this.speed + dx * this.side;
+    const vn = (vx * _s.nx + vz * _s.nz) * sgn;
+    if (vn <= 0) return;
+    const impact = Math.min(1, vn / 22);
+    const keep = 1 - 0.5 * impact;
+    const vt = (vx * _s.dx + vz * _s.dz) * keep;
+    const nv = -vn * 0.22 * sgn;
+    const wx = _s.dx * vt + _s.nx * nv, wz = _s.dz * vt + _s.nz * nv;
+
+    // o bico é endireitado na direção em que o carro já corria ao longo do muro
+    const along = Math.atan2(_s.dz, _s.dx) + (Math.cos(this.heading - Math.atan2(_s.dz, _s.dx)) < 0 ? Math.PI : 0);
+    this.heading = wrapAngle(this.heading + wrapAngle(along - this.heading) * (0.12 + 0.5 * impact));
+    const hx = this.dirX, hz = this.dirZ;
+    this.speed = wx * hx + wz * hz;
+    this.side = -wx * hz + wz * hx;
+
+    this.wallHit = Math.max(this.wallHit, impact);
+    // ponto de contato, para as faíscas saírem do muro e não do centro do kart
+    this.wallX = _s.x + _s.nx * sgn * S.halfWidth;
+    this.wallZ = _s.z + _s.nz * sgn * S.halfWidth;
+  }
+
+  /** Voltas, com o instante da passagem interpolado dentro do passo. */
+  countLap(dt, raceTime) {
     const du = this.u - this.prevU;
     if (du < -0.5) {
       this.lap++;
-      if (this.lap >= 1) {
-        const t = raceTime - this.lapStart;
-        this.lapTimes.push(t);
-        if (this.bestLap === null || t < this.bestLap) this.bestLap = t;
+      // só vale a primeira vez: recuar e cruzar de novo não cria volta
+      if (this.lap > this.maxLap) {
+        this.maxLap = this.lap;
+        const before = 1 - this.prevU, after = this.u;
+        const t = raceTime - dt * (after / Math.max(1e-9, before + after));
+        if (this.lap >= 1) {
+          const lapTime = t - this.lapStart;
+          this.lapTimes.push(lapTime);
+          if (this.bestLap === null || lapTime < this.bestLap) this.bestLap = lapTime;
+        }
+        this.lapStart = t;
       }
-      this.lapStart = raceTime;
     } else if (du > 0.5) {
       this.lap--;
     }
     this.prevU = this.u;
     this.progress = this.lap + this.u;
-
-    this.syncMesh(dt);
   }
 
-  syncMesh(dt = 0) {
+  /**
+   * Posiciona a malha entre o passo anterior (alpha 0) e o atual (alpha 1). A
+   * física roda em passo fixo e a tela não: sem isto o carro tremeria.
+   */
+  render(alpha, dt = 0) {
+    this.rx = this.px + (this.x - this.px) * alpha;
+    this.rz = this.pz + (this.z - this.pz) * alpha;
+    this.rh = this.ph + wrapAngle(this.heading - this.ph) * alpha;
+
     const m = this.mesh;
-    m.position.set(this.x, 0, this.z);
-    m.rotation.y = Math.atan2(Math.cos(this.heading), Math.sin(this.heading));
+    const ratio = Math.min(1, Math.abs(this.speed) / this.spec.maxSpeed);
+    m.position.set(this.rx, 0, this.rz);
+    m.rotation.y = Math.PI / 2 - this.rh;
 
-    // inclinação de carroceria na curva
-    m.rotation.z = this.steer * Math.min(1, Math.abs(this.speed) / this.spec.maxSpeed) * 0.09;
+    // o corpo inclina para fora da curva e mergulha na frenagem
+    const k = dt > 0 ? Math.min(1, dt * 9) : 1;
+    this.roll += (-this.steer * ratio * 0.07 - this.roll) * k;
+    this.pitch += (Math.max(-0.03, Math.min(0.045, -this.accel * 0.0011)) - this.pitch) * k;
+    const body = m.userData.body;
+    body.rotation.z = this.roll;
+    body.rotation.x = this.pitch;
+    // trepidação na grama
+    body.position.y = this.offTrack && ratio > 0.05 && dt > 0 ? Math.random() * 0.07 : 0;
 
-    // volante gira com o esterço
-    if (m.userData.steerRing) m.userData.steerRing.rotation.z = -this.steer * 1.3;
+    m.userData.steerRing.rotation.z = this.steer * 1.3;
+    const flame = m.userData.flame;
+    flame.visible = this.boosting;
+    if (this.boosting) flame.scale.set(1, 1, 0.8 + Math.random() * 0.7);
+    m.userData.brakeLight.emissiveIntensity = this.braking ? 2.6 : 0.25;
 
     if (dt > 0) {
       for (const w of this.wheels) {
@@ -1100,12 +1341,95 @@ export class Car {
         // pneu vira estroboscópio (parece tremer ou girar ao contrário), então
         // a rotação aparente satura em vez de acompanhar a velocidade real
         const d = (this.speed * dt) / w.userData.radius;
-        w.userData.spin.rotation.x -= Math.max(-0.5, Math.min(0.5, d));
+        w.userData.spin.rotation.x += Math.max(-0.5, Math.min(0.5, d));
         if (w.userData.front) w.rotation.y = -this.steer * 0.42;
       }
     }
   }
+}
 
-  /** distância percorrida em metros (para calcular gap) */
-  get distance() { return this.progress * PERIMETER; }
+/* ------------------------------------------------------------------ */
+/* Interação entre carros                                               */
+/* ------------------------------------------------------------------ */
+
+/** Vácuo: quem anda colado atrás de outro carro corta menos ar. */
+export function updateDraft(cars, dt) {
+  for (const c of cars) {
+    let best = 0;
+    if (c.speed > 30) {
+      const dx = c.dirX, dz = c.dirZ;
+      for (const o of cars) {
+        if (o === c || o.speed < 25) continue;
+        const ex = o.x - c.x, ez = o.z - c.z;
+        const fwd = ex * dx + ez * dz;
+        if (fwd < 3 || fwd > 34) continue;
+        const side = Math.abs(-ex * dz + ez * dx);
+        // o rastro alarga com a distância
+        const w = 2.2 + fwd * 0.03;
+        best = Math.max(best, (1 - side / w) * 1.6 * (1 - (fwd - 3) / 31));
+      }
+    }
+    best = Math.max(0, Math.min(1, best));
+    c.draft += (best - c.draft) * Math.min(1, dt * (best > c.draft ? 3 : 1.6));
+  }
+}
+
+const CAP_R = 1.12;                                 // raio da cápsula do kart
+const CAP_L = CAR_SPEC.halfLength - CAP_R;          // meia-distância entre os centros
+const _hit = { d: 0, ax: 0, az: 0, bx: 0, bz: 0 };
+
+/** Pontos mais próximos entre os eixos (bico–traseira) de dois karts. */
+function closestAxes(a, b) {
+  _hit.d = Infinity;
+  const test = (px, pz, o, flip) => {
+    const dx = o.dirX, dz = o.dirZ;
+    const t = Math.max(-CAP_L, Math.min(CAP_L, (px - o.x) * dx + (pz - o.z) * dz));
+    const qx = o.x + dx * t, qz = o.z + dz * t;
+    const d = Math.hypot(qx - px, qz - pz);
+    if (d >= _hit.d) return;
+    _hit.d = d;
+    _hit.ax = flip ? qx : px; _hit.az = flip ? qz : pz;
+    _hit.bx = flip ? px : qx; _hit.bz = flip ? pz : qz;
+  };
+  for (const e of [-CAP_L, CAP_L]) {
+    test(a.x + a.dirX * e, a.z + a.dirZ * e, b, false);
+    test(b.x + b.dirX * e, b.z + b.dirZ * e, a, true);
+  }
+  return _hit;
+}
+
+/**
+ * Batidas entre karts, com troca de impulso: quem vem mais rápido empurra o da
+ * frente em vez de os dois perderem velocidade a cada quadro de contato.
+ * `onHit(a, b, x, z, força 0..1)` alimenta som, faíscas e câmera.
+ */
+export function collideCars(cars, onHit) {
+  for (let i = 0; i < cars.length; i++) {
+    for (let j = i + 1; j < cars.length; j++) {
+      const a = cars[i], b = cars[j];
+      if (Math.abs(a.x - b.x) > 4 || Math.abs(a.z - b.z) > 4) continue;
+      const h = closestAxes(a, b);
+      if (h.d >= CAP_R * 2) continue;
+
+      let nx, nz;
+      if (h.d > 1e-3) { nx = (h.bx - h.ax) / h.d; nz = (h.bz - h.az) / h.d; }
+      else { nx = -a.dirZ; nz = a.dirX; }
+      const pen = (CAP_R * 2 - h.d) / 2;
+      a.x -= nx * pen; a.z -= nz * pen;
+      b.x += nx * pen; b.z += nz * pen;
+
+      const vax = a.dirX * a.speed - a.dirZ * a.side, vaz = a.dirZ * a.speed + a.dirX * a.side;
+      const vbx = b.dirX * b.speed - b.dirZ * b.side, vbz = b.dirZ * b.speed + b.dirX * b.side;
+      const closing = (vax - vbx) * nx + (vaz - vbz) * nz;
+      if (closing > 0) {
+        const j2 = closing * 0.65; // (1 + restituição 0,3) / 2, massas iguais
+        a.push(-nx * j2, -nz * j2);
+        b.push(nx * j2, nz * j2);
+        if (closing > 1) onHit?.(a, b, (h.ax + h.bx) / 2, (h.az + h.bz) / 2, Math.min(1, closing / 16));
+      }
+      // o empurrão não pode atravessar um muro
+      a.constrain();
+      b.constrain();
+    }
+  }
 }

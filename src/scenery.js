@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TRACK, PERIMETER, LANDMARKS, PIT, sample, pitBounds, asphaltTexture } from './track.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { flattenByMaterial, bakeGeometry } from './meshutil.js';
 import { buildAnimalHead, animalMaterials, torsoGeometry } from './car.js';
 
@@ -17,35 +18,46 @@ const PIT_SPAN = PIT.boxes * 16;
  */
 export const SUN_DIR = new THREE.Vector3(-120, 150, 70).normalize();
 
+/**
+ * Torcida: uma fileira de gente por degrau, cada pessoa com corpo e cabeça. A
+ * textura cobre `ROWS` degraus na vertical e repete na horizontal.
+ */
+const ROWS = 12;
 function crowdTexture() {
   const c = document.createElement('canvas');
-  c.width = 512; c.height = 128;
+  c.width = 2048; c.height = 768;
   const g = c.getContext('2d');
-  g.fillStyle = '#3a3e46';
-  g.fillRect(0, 0, c.width, c.height);
-  // fileiras de assentos, para a multidão ter estrutura e não virar confete
-  g.fillStyle = 'rgba(0,0,0,0.28)';
-  for (let y = 0; y < c.height; y += 16) g.fillRect(0, y, c.width, 4);
-  const cols = ['#cfc9bf', '#b8453a', '#3467a8', '#c9a232', '#3f8f5e', '#dedede', '#6f52a5', '#2c2f36'];
-  for (let i = 0; i < 9000; i++) {
-    g.fillStyle = cols[(Math.random() * cols.length) | 0];
-    g.beginPath();
-    g.arc(Math.random() * c.width, Math.random() * c.height, 1.3 + Math.random() * 0.9, 0, Math.PI * 2);
-    g.fill();
+  const row = c.height / ROWS;
+  const shirts = ['#d8d2c6', '#b8453a', '#3467a8', '#d9b23a', '#3f8f5e', '#ececec', '#6f52a5', '#2c2f36', '#e07b39', '#f0e27a'];
+  const skins = ['#f1c9a5', '#d9a679', '#a8714a', '#7a4d30', '#54331f'];
+  const hats = ['#d8322a', '#f5c518', '#ffffff', '#1f6fe0'];
+  for (let r = 0; r < ROWS; r++) {
+    const y = r * row;
+    g.fillStyle = r % 2 ? '#4a4f58' : '#434851';
+    g.fillRect(0, y, c.width, row);
+    g.fillStyle = 'rgba(0,0,0,0.4)';           // sombra na quina do degrau
+    g.fillRect(0, y + row - 7, c.width, 7);
+    for (let x = 6; x < c.width; x += 25) {
+      if (Math.random() < 0.1) continue;       // assento vazio
+      const px = x + (Math.random() - 0.5) * 7;
+      const up = Math.random() < 0.18 ? 10 : Math.random() * 4;
+      g.fillStyle = shirts[(Math.random() * shirts.length) | 0];
+      g.beginPath();
+      g.ellipse(px + 7, y + row - 14 - up, 10, 18, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = skins[(Math.random() * skins.length) | 0];
+      g.beginPath();
+      g.arc(px + 7, y + row - 37 - up, 7, 0, Math.PI * 2);
+      g.fill();
+      if (Math.random() < 0.3) {
+        g.fillStyle = hats[(Math.random() * hats.length) | 0];
+        g.fillRect(px, y + row - 45 - up, 14, 6);
+      }
+    }
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-}
-
-/** Uma cópia da textura de torcida com densidade proporcional ao tamanho. */
-function crowdFor(base, len, aniso) {
-  const t = base.clone();
-  t.needsUpdate = true;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(Math.max(2, Math.round(len / 11)), 1);
-  t.anisotropy = aniso;
   return t;
 }
 
@@ -80,7 +92,7 @@ function grassTexture() {
  * PMREM que ilumina os materiais metálicos.
  */
 function skyTexture() {
-  const W = 1024, H = 512;
+  const W = 2048, H = 1024;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
@@ -106,33 +118,43 @@ function skyTexture() {
   const sx = ((Math.atan2(d.z, d.x) / (Math.PI * 2)) + 0.5) * W;
   const sy = (1 - (Math.asin(d.y) / Math.PI + 0.5)) * H;
 
-  // nuvens: aglomerados de elipses, achatados e menores perto do horizonte
-  const cloud = (cx, cy, t) => {
-    const warm = Math.min(1, Math.max(0, 1 - Math.abs(cx - sx) / 300));
-    const scale = (10 + Math.random() * 26) * (1.3 - 0.75 * t);
-    for (let k = 0; k < 6; k++) {
-      const a = (0.06 + Math.random() * 0.13) * (0.55 + 0.45 * (1 - t));
-      g.fillStyle = warm > 0.15
-        ? `rgba(255,${226 - warm * 30 | 0},${200 - warm * 40 | 0},${a * (1 + warm * 0.5)})`
-        : `rgba(246,249,253,${a})`;
-      g.beginPath();
-      g.ellipse(
-        cx + (Math.random() - 0.5) * scale * 2.4,
-        cy + (Math.random() - 0.5) * scale * 0.45,
-        scale * (0.55 + Math.random() * 0.75),
-        scale * (0.42 - 0.3 * t),
-        0, 0, Math.PI * 2
-      );
-      g.fill();
-    }
+  // nuvens: aglomerados de bolhas macias, achatados e menores perto do
+  // horizonte, claros em cima e com a base sombreada
+  const puff = (x, y, rx, ry, rgb, a) => {
+    g.save();
+    g.translate(x, y);
+    g.scale(1, ry / rx);
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, rx);
+    gr.addColorStop(0, `rgba(${rgb},${a})`);
+    gr.addColorStop(0.55, `rgba(${rgb},${a * 0.55})`);
+    gr.addColorStop(1, `rgba(${rgb},0)`);
+    g.fillStyle = gr;
+    g.fillRect(-rx, -rx, rx * 2, rx * 2);
+    g.restore();
   };
-  for (let i = 0; i < 150; i++) {
-    const t = Math.pow(Math.random(), 0.55); // 0 = zênite, 1 = horizonte
-    cloud(Math.random() * W, 22 + t * 218, t);
+  for (let i = 0; i < 64; i++) {
+    const t = Math.pow(Math.random(), 0.6); // 0 = zênite, 1 = horizonte
+    const cx = Math.random() * W, cy = 120 + t * 360;
+    const near = Math.min(Math.abs(cx - sx), W - Math.abs(cx - sx));
+    const warm = Math.max(0, 1 - near / 620);
+    const size = (46 + Math.random() * 84) * (1.25 - 0.8 * t);
+    const flat = 0.42 - 0.24 * t;
+    const n = 9 + (Math.random() * 8 | 0);
+    const light = `255,${246 - warm * 22 | 0},${236 - warm * 62 | 0}`;
+    for (let k = 0; k < n; k++) {
+      const ox = (Math.random() + Math.random() - 1) * size * 2.2;
+      const s = size * (0.45 + Math.random() * 0.6) * (1 - Math.abs(ox) / (size * 3.2));
+      const oy = -Math.random() * size * flat * 0.7;
+      for (const wrap of [-W, 0, W]) {
+        if (cx + ox + wrap < -300 || cx + ox + wrap > W + 300) continue;
+        puff(cx + ox + wrap, cy + oy + s * flat * 0.55, s, s * flat, '150,140,158', 0.13);
+        puff(cx + ox + wrap, cy + oy, s, s * flat, light, 0.26);
+      }
+    }
   }
 
   // halo e disco do sol por cima das nuvens, para o sol furar o banco
-  const R = 120;
+  const R = 240;
   const halo = g.createRadialGradient(sx, sy, 0, sx, sy, R);
   halo.addColorStop(0.00, 'rgba(255,247,222,0.85)');
   halo.addColorStop(0.10, 'rgba(255,216,150,0.40)');
@@ -150,7 +172,7 @@ function skyTexture() {
   g.restore();
   g.fillStyle = '#fffdf4';
   g.beginPath();
-  g.arc(sx, sy, 13, 0, Math.PI * 2);
+  g.arc(sx, sy, 20, 0, Math.PI * 2);
   g.fill();
 
   const t = new THREE.CanvasTexture(c);
@@ -205,33 +227,115 @@ function placeOnTrack(obj, u, lateral, yaw = 0) {
   return obj;
 }
 
-function buildGrandstand(len, crowd, aniso) {
+/**
+ * Lance de arquibancada: plano inclinado de (y0,z0) na frente a (y1,z1) atrás,
+ * com um degrau real por fileira de gente na textura. As normais são as do
+ * lance, para a luz não listrar piso e espelho.
+ */
+function rakedSeats(len, y0, z0, y1, z1) {
+  const pos = [], uv = [], nor = [], idx = [];
+  const reps = Math.max(1, Math.round(len / 34));
+  const dy = (y1 - y0) / ROWS, dz = (z1 - z0) / ROWS;
+  const n = new THREE.Vector3(0, -(z1 - z0), y1 - y0).normalize();
+  for (let r = 0; r < ROWS; r++) {
+    // a pessoa inteira fica no espelho do degrau, de frente para a pista
+    const ya = y0 + dy * r, yb = ya + dy, za = z0 + dz * r, zb = za + dz * 0.35;
+    const k = pos.length / 3;
+    pos.push(-len / 2, ya, za, len / 2, ya, za, -len / 2, yb, zb, len / 2, yb, zb);
+    pos.push(-len / 2, yb, zb, len / 2, yb, zb, -len / 2, yb, za + dz, len / 2, yb, za + dz);
+    const v0 = r / ROWS, v1 = (r + 1) / ROWS;
+    uv.push(0, v0, reps, v0, 0, v1, reps, v1, 0, v0, reps, v0, 0, v0 + 0.004, reps, v0 + 0.004);
+    for (let i = 0; i < 8; i++) nor.push(n.x, n.y, n.z);
+    idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2, k + 4, k + 5, k + 6, k + 5, k + 7, k + 6);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+
+/** Testeira com letreiros entre os dois andares. */
+let _fascia = null;
+function fasciaTexture() {
+  if (_fascia) return _fascia;
+  const c = document.createElement('canvas');
+  c.width = 2048; c.height = 64;
+  const g = c.getContext('2d');
+  const ads = [['INDY 3D', '#12161c', '#f5c518'], ['PNEUS TATU', '#f5c518', '#15181d'], ['CAFÉ CAPIVARA', '#6b3a1c', '#fff3dc'], ['RÁDIO ARARA', '#1f6fe0', '#ffffff']];
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = '900 44px "Segoe UI", system-ui, sans-serif';
+  ads.forEach(([t, bg, fg], i) => {
+    g.fillStyle = bg;
+    g.fillRect(i * 512, 0, 512, 64);
+    g.fillStyle = fg;
+    g.fillText(t, i * 512 + 256, 34);
+  });
+  _fascia = new THREE.CanvasTexture(c);
+  _fascia.colorSpace = THREE.SRGBColorSpace;
+  _fascia.wrapS = THREE.RepeatWrapping;
+  _fascia.anisotropy = 8;
+  return _fascia;
+}
+
+/**
+ * Arquibancada em dois andares, com +Z para a pista: dois lances inclinados,
+ * testeira com letreiro, empenas laterais e cobertura em balanço.
+ */
+function buildGrandstand(len, crowd) {
   const g = new THREE.Group();
-  const concrete = new THREE.MeshStandardMaterial({ color: 0xa8a297, roughness: 0.95 });
-  const steel = new THREE.MeshStandardMaterial({ color: 0x8b9098, roughness: 0.6, metalness: 0.4 });
+  const concrete = new THREE.MeshStandardMaterial({ color: 0xb3ada2, roughness: 0.95, side: THREE.DoubleSide });
+  const steel = new THREE.MeshStandardMaterial({ color: 0xdfe3e6, roughness: 0.55, metalness: 0.25 });
+  const people = new THREE.MeshStandardMaterial({ map: crowd, roughness: 1 });
+  const box = (w, h, d, mat, x, y, z) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    m.castShadow = m.receiveShadow = true;
+    g.add(m);
+    return m;
+  };
 
-  const base = new THREE.Mesh(new THREE.BoxGeometry(len, 9, 26), concrete);
-  base.position.set(0, 4.5, -14);
-  base.castShadow = base.receiveShadow = true;
-  g.add(base);
-
-  const seats = new THREE.Mesh(new THREE.BoxGeometry(len - 2, 1.4, 28), new THREE.MeshStandardMaterial({ map: crowdFor(crowd, len, aniso), roughness: 1 }));
-  seats.position.set(0, 7.2, -8);
-  seats.rotation.x = 0.46;
-  seats.castShadow = true;
-  g.add(seats);
-
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(len, 0.7, 20), steel);
-  roof.position.set(0, 17, -16);
-  roof.castShadow = true;
-  g.add(roof);
-
-  for (let i = -1; i <= 1; i += 2) {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(0.8, 17, 0.8), steel);
-    p.position.set(i * (len / 2 - 3), 8.5, -24);
-    g.add(p);
+  for (const geo of [rakedSeats(len, 2.4, 1, 8.6, -11), rakedSeats(len, 11, -9, 18.5, -21)]) {
+    const seats = new THREE.Mesh(geo, people);
+    seats.receiveShadow = true;
+    g.add(seats);
   }
 
+  box(len, 2.4, 0.5, concrete, 0, 1.2, 1.2);        // mureta da frente
+  box(len, 19, 0.6, concrete, 0, 9.5, -21.6);       // parede do fundo
+  box(len, 0.6, 12.4, concrete, 0, 10.4, -15.2);    // laje do segundo andar
+  const fascia = new THREE.Mesh(
+    new THREE.PlaneGeometry(len, 1.9),
+    new THREE.MeshStandardMaterial({ map: fasciaTexture(), roughness: 0.7 })
+  );
+  const fp = fascia.geometry.attributes.uv;
+  for (let i = 0; i < fp.count; i++) fp.setX(i, fp.getX(i) * Math.max(1, Math.round(len / 62)));
+  fascia.position.set(0, 10.6, -8.9);
+  g.add(fascia);
+
+  // empenas: o perfil da arquibancada fechado nas laterais
+  const side = new THREE.Shape();
+  side.moveTo(1.4, 0); side.lineTo(1.4, 2.4); side.lineTo(-9, 7.6); side.lineTo(-9, 11);
+  side.lineTo(-21.6, 19); side.lineTo(-21.6, 0);
+  for (const sx of [-1, 1]) {
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(side), concrete);
+    m.rotation.y = -Math.PI / 2;
+    m.position.x = sx * (len / 2 + 0.05);
+    m.castShadow = true;
+    g.add(m);
+  }
+
+  // cobertura em balanço, sobre pilares no fundo e uma viga a cada 14 m
+  const roof = box(len + 2, 0.4, 17, steel, 0, 24, -14.4);
+  roof.rotation.x = -0.09;
+  const n = Math.max(2, Math.round(len / 14));
+  for (let i = 0; i <= n; i++) {
+    const x = -len / 2 + (len * i) / n;
+    box(0.5, 24, 0.5, steel, x, 12, -21.4);
+    box(0.25, 0.7, 16, steel, x, 23.4, -14.4).rotation.x = -0.09;
+  }
   return flattenByMaterial(g);
 }
 
@@ -292,7 +396,7 @@ function buildStartLights() {
     const bulb = new THREE.Mesh(
       new THREE.CircleGeometry(0.56, 20),
       new THREE.MeshStandardMaterial({
-        color: 0x2a0d0d, emissive: 0xff1a1a, emissiveIntensity: 0, roughness: 0.4,
+        color: 0x2a0d0d, emissive: 0xff0a06, emissiveIntensity: 0, roughness: 0.4,
       })
     );
     bulb.position.set(socket.position.x, 0, 0.45);
@@ -312,11 +416,11 @@ function buildStartLights() {
   g.userData.set = (n, greenOn = false) => {
     for (let i = 0; i < N; i++) {
       const on = i < n;
-      bulbs[i].material.emissiveIntensity = on ? 3.2 : 0;
-      bulbs[i].material.color.setHex(on ? 0xff5555 : 0x2a0d0d);
+      bulbs[i].material.emissiveIntensity = on ? 1.5 : 0;
+      bulbs[i].material.color.setHex(on ? 0x8a0c0c : 0x2a0d0d);
     }
-    green.material.emissiveIntensity = greenOn ? 3.4 : 0;
-    green.material.color.setHex(greenOn ? 0x63ff8f : 0x0d2410);
+    green.material.emissiveIntensity = greenOn ? 1.8 : 0;
+    green.material.color.setHex(greenOn ? 0x0f7a30 : 0x0d2410);
   };
   g.userData.set(0);
   return g;
@@ -747,7 +851,7 @@ function sideWall(m0, m1, lat, height, mat, steps = 60) {
 function buildPitLane(aniso) {
   const g = new THREE.Group();
   const pave = new THREE.MeshStandardMaterial({
-    map: asphaltTexture(aniso, Math.round((PIT.flareOut - PIT.flareIn) / 14)),
+    map: asphaltTexture(aniso, 1 / 2),
     roughness: 0.93, metalness: 0.02, side: THREE.DoubleSide,
   });
   const line = new THREE.MeshStandardMaterial({ color: 0xf0f0ee, roughness: 0.8, side: THREE.DoubleSide });
@@ -819,60 +923,150 @@ function instanceAlongTrack(proto, slots, castShadow = true) {
   return out;
 }
 
+/** Copa: três bolhas facetadas, mais escuras embaixo. */
+function canopyGeometry() {
+  const blobs = [[0, 0.52, 0, 0.5], [0.3, 0.36, 0.14, 0.36], [-0.26, 0.4, -0.18, 0.38]];
+  const geos = blobs.map(([x, y, z, r]) => {
+    const b = new THREE.IcosahedronGeometry(r, 1);
+    const p = b.attributes.position;
+    // deslocamento em função da posição: vértices repetidos continuam juntos
+    for (let i = 0; i < p.count; i++) {
+      const k = 1 + 0.16 * Math.sin(p.getX(i) * 23 + p.getY(i) * 31 + p.getZ(i) * 17);
+      p.setXYZ(i, p.getX(i) * k + x, p.getY(i) * k * 0.86 + y, p.getZ(i) * k + z);
+    }
+    b.computeVertexNormals();
+    return b;
+  });
+  const geo = mergeGeometries(geos);
+  const p = geo.attributes.position;
+  const col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) col.fill(0.55 + 0.5 * Math.min(1, Math.max(0, p.getY(i))), i * 3, i * 3 + 3);
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return geo;
+}
+
 /**
- * Bosque ao fundo em duas InstancedMesh (tronco + copa). Uma árvore virava
- * dois draw calls; assim são dois no total, o que permite triplicar a
- * densidade sem custo.
+ * Mata em duas InstancedMesh (tronco + copa). Cada item de `spots` é {x, z, h}.
  */
-function buildTrees(count = 420) {
-  const trunkGeo = new THREE.CylinderGeometry(0.5, 0.7, 1, 6);
-  const leafGeo = new THREE.ConeGeometry(1, 1, 7);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3826, roughness: 1 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x2c5f31, roughness: 1, flatShading: true });
-
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
-  const leaves = new THREE.InstancedMesh(leafGeo, leafMat, count);
-  // Sem sombra: a mata fica a 470 m+ e o shadow map cobre ~100 m ao redor do
-  // carro, então ela nunca projetaria nada visível. Como InstancedMesh não faz
-  // culling por instância, deixá-la marcada custaria a árvore inteira em todo
-  // passe de sombra, de graça.
+function buildTrees(spots) {
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5a4430, roughness: 1 });
+  const leafMat = new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true });
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.5, 0.75, 1, 5), trunkMat, spots.length);
+  const leaves = new THREE.InstancedMesh(canopyGeometry(), leafMat, spots.length);
+  // Sem sombra: InstancedMesh não faz culling por instância, então a mata
+  // inteira entraria em todo passe de sombra.
   trunks.castShadow = leaves.castShadow = false;
-  trunks.instanceMatrix.setUsage(THREE.StaticDrawUsage);
-  leaves.instanceMatrix.setUsage(THREE.StaticDrawUsage);
 
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const p = new THREE.Vector3();
-  const s = new THREE.Vector3();
-  const tint = new THREE.Color();
-
-  for (let i = 0; i < count; i++) {
-    // agrupa em bosques em vez de espalhar uniformemente: cada punhado de
-    // árvores compartilha um ângulo-base, o que dá manchas de mata
-    const a = (Math.floor(i / 7) / Math.ceil(count / 7)) * Math.PI * 2 + (Math.random() - 0.5) * 0.16;
-    const rad = 470 + Math.random() * 820;
-    const x = Math.cos(a) * rad * 1.35;
-    const z = Math.sin(a) * rad;
-    const h = 8 + Math.random() * 11;
-    const r = 3.0 + Math.random() * 1.9;
-    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * Math.PI);
-
-    p.set(x, h * 0.2, z);
-    s.set(1, h * 0.4, 1);
-    trunks.setMatrixAt(i, m.compose(p, q, s));
-
-    p.set(x, h * 0.4 + h / 2, z);
-    s.set(r, h, r);
-    leaves.setMatrixAt(i, m.compose(p, q, s));
-
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  const p = new THREE.Vector3(), s = new THREE.Vector3(), tint = new THREE.Color();
+  spots.forEach(({ x, z, h }, i) => {
+    q.setFromAxisAngle(up, Math.random() * Math.PI * 2);
+    const w = h * (0.75 + Math.random() * 0.4);
+    trunks.setMatrixAt(i, m.compose(p.set(x, h * 0.2, z), q, s.set(h * 0.045, h * 0.45, h * 0.045)));
+    leaves.setMatrixAt(i, m.compose(p.set(x, h * 0.22, z), q, s.set(w, h * 0.85, w)));
     // variação de tom para a mata não virar um bloco chapado
-    tint.setHSL(0.29 + Math.random() * 0.06, 0.34 + Math.random() * 0.16, 0.19 + Math.random() * 0.12);
+    tint.setHSL(0.25 + Math.random() * 0.08, 0.36 + Math.random() * 0.18, 0.22 + Math.random() * 0.14);
     leaves.setColorAt(i, tint);
-  }
-  trunks.instanceMatrix.needsUpdate = true;
-  leaves.instanceMatrix.needsUpdate = true;
-  if (leaves.instanceColor) leaves.instanceColor.needsUpdate = true;
+  });
   return [trunks, leaves];
+}
+
+/** Onde plantar: bosques ao redor do circuito e alguns grupos no miolo. */
+function treeSpots() {
+  const out = [];
+  const grove = (cx, cz, n, spread, hMin, hMax) => {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
+      out.push({ x: cx + Math.cos(a) * r, z: cz + Math.sin(a) * r, h: hMin + Math.random() * (hMax - hMin) });
+    }
+  };
+  const X = TRACK.halfExtentX, Z = TRACK.halfExtentZ;
+  for (let i = 0; i < 74; i++) {
+    const a = (i / 74) * Math.PI * 2 + Math.random() * 0.06;
+    const k = 1 + Math.random() * 0.7;
+    grove(Math.cos(a) * (X + 150) * k, Math.sin(a) * (Z + 150) * k * 1.15, 6, 34, 9, 19);
+  }
+  // miolo: longe dos boxes (z positivo) e do lago
+  for (const [x, z, n] of [[-250, -40, 9], [-205, -95, 8], [262, -50, 9], [215, 25, 6], [40, -112, 9], [150, -108, 7], [-120, -118, 7], [-262, 32, 6]]) {
+    grove(x, z, n, 17, 6, 11);
+  }
+  return out;
+}
+
+/** Serras no horizonte: três camadas, cada vez mais claras com a distância. */
+function buildHills() {
+  const g = new THREE.Group();
+  const layers = [[1500, 95, 0x5d6f63, 1.3], [1950, 170, 0x8b8c88, 4.1], [2350, 260, 0xb79f8c, 7.7]];
+  for (const [radius, height, color, seed] of layers) {
+    const pos = [], idx = [], N = 220;
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2;
+      const h = height * (0.42
+        + 0.26 * Math.sin(a * 5 + seed) + 0.17 * Math.sin(a * 11 + seed * 2.3)
+        + 0.09 * Math.sin(a * 23 + seed * 3.1) + 0.05 * Math.sin(a * 47 + seed));
+      const x = Math.cos(a) * radius, z = Math.sin(a) * radius;
+      pos.push(x, -6, z, x, Math.max(8, h), z);
+      if (i < N) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    // cor já com a névoa embutida: o fog da cena apagaria as camadas
+    g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, fog: false })));
+  }
+  return g;
+}
+
+/** Miolo do circuito: lago, tendas do paddock e o telão. */
+function buildInfield() {
+  const g = new THREE.Group();
+
+  const lake = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 48),
+    new THREE.MeshStandardMaterial({ color: 0x3f6f8c, roughness: 0.12, metalness: 0.55 })
+  );
+  lake.rotation.x = -Math.PI / 2;
+  lake.scale.set(92, 36, 1);
+  lake.position.set(-70, 0.02, -58);
+  const shore = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshStandardMaterial({ color: 0xb9a77c, roughness: 1 }));
+  shore.rotation.x = -Math.PI / 2;
+  shore.scale.set(97, 40, 1);
+  shore.position.set(-70, 0, -58);
+  g.add(shore, lake);
+
+  // tendas: base + lona piramidal, uma instância por barraca
+  const spots = [];
+  for (let i = 0; i < 9; i++) for (let j = 0; j < 2; j++) spots.push([110 + i * 15, -38 - j * 17]);
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0xf1ede3, roughness: 0.9 });
+  const topMat = new THREE.MeshStandardMaterial({ roughness: 0.8, flatShading: true });
+  const base = new THREE.InstancedMesh(new THREE.BoxGeometry(8, 3, 8), baseMat, spots.length);
+  const top = new THREE.InstancedMesh(new THREE.ConeGeometry(6.6, 3.4, 4).rotateY(Math.PI / 4), topMat, spots.length);
+  const m = new THREE.Matrix4(), tint = new THREE.Color();
+  const cols = [0xd8322a, 0xf5c518, 0x1f6fe0, 0xffffff, 0x2f8f5b];
+  spots.forEach(([x, z], i) => {
+    base.setMatrixAt(i, m.makeTranslation(x, 1.5, z));
+    top.setMatrixAt(i, m.makeTranslation(x, 4.7, z));
+    top.setColorAt(i, tint.setHex(cols[i % cols.length]));
+  });
+  g.add(base, top);
+
+  // telão virado para a reta oposta
+  const frame = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.8 });
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(30, 14, 1.4), frame);
+  screen.position.set(0, 16, -126);
+  const image = new THREE.Mesh(
+    new THREE.PlaneGeometry(28.4, 12.4),
+    new THREE.MeshBasicMaterial({ map: bannerTexture('INDY 3D'), toneMapped: false })
+  );
+  image.position.set(0, 16, -126.75);
+  image.rotation.y = Math.PI;
+  g.add(screen, image);
+  for (const sx of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(1, 9, 1), frame);
+    leg.position.set(sx * 11, 4.5, -126);
+    g.add(leg);
+  }
+  return g;
 }
 
 /**
@@ -939,7 +1133,7 @@ function buildCrowdFlashes(spots) {
 export function buildScenery(scene, aniso = 4) {
   const sky = skyTexture();
   scene.background = sky;
-  scene.fog = new THREE.FogExp2(0xd8b98f, 0.0004);
+  scene.fog = new THREE.FogExp2(0xd8b98f, 0.00042);
 
   const world = new THREE.Group();
   world.name = 'scenery';
@@ -955,34 +1149,39 @@ export function buildScenery(scene, aniso = 4) {
   world.add(ground);
 
   const crowd = crowdTexture();
+  crowd.anisotropy = aniso;
   const flashSpots = [];
 
   /** Semeia pontos de flash sobre a área de torcida de uma arquibancada. */
   const seedFlashes = (u, lateral, len, n) => {
     for (let i = 0; i < n; i++) {
       const along = (Math.random() - 0.5) * len;
-      const s = sample(u + along / PERIMETER, lateral - 4 - Math.random() * 12, {});
-      flashSpots.push({ x: s.x, y: 8 + Math.random() * 7, z: s.z });
+      const s = sample(u + along / PERIMETER, 0, {});
+      // sobre um dos dois lances, na altura de quem está sentado
+      const k = Math.random(), upper = Math.random() < 0.5;
+      const back = upper ? 9 + 12 * k : -1 + 12 * k;
+      const l = lateral - back + 0.6;
+      flashSpots.push({ x: s.x + s.nx * l, y: (upper ? 11 + 7.5 * k : 2.4 + 6.2 * k) + 0.9, z: s.z + s.nz * l });
     }
   };
 
   // arquibancadas ao longo das duas retas longas (front stretch e back stretch)
-  const mainLat = -(TRACK.wallLat + 18);
-  world.add(placeOnTrack(buildGrandstand(430, crowd, aniso), U_MAIN, mainLat));
-  world.add(placeOnTrack(buildGrandstand(430, crowd, aniso), U_BACK, mainLat));
+  const mainLat = -(TRACK.wallLat + 13);
+  world.add(placeOnTrack(buildGrandstand(430, crowd), U_MAIN, mainLat));
+  world.add(placeOnTrack(buildGrandstand(430, crowd), U_BACK, mainLat));
   seedFlashes(U_MAIN, mainLat, 420, 70);
   seedFlashes(U_BACK, mainLat, 420, 40);
 
   // arquibancadas menores do lado de fora das quatro curvas
   for (const u of [LANDMARKS.turn1, LANDMARKS.turn2, LANDMARKS.turn3, LANDMARKS.turn4]) {
-    world.add(placeOnTrack(buildGrandstand(150, crowd, aniso), u, -(TRACK.wallLat + 22)));
+    world.add(placeOnTrack(buildGrandstand(130, crowd), u, -(TRACK.wallLat + 22)));
     seedFlashes(u, -(TRACK.wallLat + 22), 140, 16);
   }
 
   world.add(buildCrowdFlashes(flashSpots));
 
   // boxes no interior, ao longo do front stretch
-    // garagens: fachada encostada na borda externa da pit lane
+  // garagens: fachada encostada na borda externa da pit lane
   world.add(placeOnTrack(buildPits(PIT_SPAN, PIT.boxes), U_MAIN, PIT.outer + 0.5));
 
   // torre de controle atrás dos boxes
@@ -1013,8 +1212,10 @@ export function buildScenery(scene, aniso = 4) {
   // visual não paga o passe extra (InstancedMesh não é cortado por instância)
   for (const m of instanceAlongTrack(buildTyreStack(), tyreSlots, false)) world.add(m);
 
-  // mata ao fundo
-  for (const m of buildTrees()) world.add(m);
+  // mata, serras e o miolo do circuito
+  for (const m of buildTrees(treeSpots())) world.add(m);
+  world.add(buildHills());
+  world.add(buildInfield());
 
   scene.add(world);
 
