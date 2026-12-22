@@ -36,6 +36,8 @@ export class HUD {
       resumeBtn: document.getElementById('p-resume'),
       restartBtn: document.getElementById('p-restart'),
       menuBtn: document.getElementById('p-menu'),
+      keysBtn: document.getElementById('p-keys-btn'),
+      keys: document.getElementById('p-keys'),
       diffOpts: document.getElementById('diff-opts'),
       records: document.getElementById('records'),
       speed: document.getElementById('speed-value'),
@@ -49,6 +51,8 @@ export class HUD {
       pilotNum: document.getElementById('pilot-num'),
       pilotName: document.getElementById('pilot-name'),
       pilotLine: document.getElementById('pilot-line'),
+      paints: document.getElementById('paints'),
+      paintName: document.getElementById('paint-name'),
       spot: document.getElementById('stage-spot'),
       dock: document.getElementById('dock'),
       wipe: document.getElementById('wipe'),
@@ -75,6 +79,9 @@ export class HUD {
     this.trackPath = null;
     this.centerText = null;
     this.buildMinimapPath();
+    // a folha de controles do menu, repetida na pausa
+    this.el.keys.replaceChildren(...document.getElementById('controls-sheet').cloneNode(true).childNodes);
+    this.el.keysBtn.addEventListener('click', () => this.showKeys(this.el.keys.classList.contains('hidden')));
     // uma casa por algarismo: a velocidade muda sem o número dançar
     this.digits = Array.from({ length: 3 }, () => this.el.speed.appendChild(document.createElement('span')));
   }
@@ -358,9 +365,22 @@ export class HUD {
 
   showPause(on) {
     this.el.pause.classList.toggle('hidden', !on);
+    this.showKeys(false);
     if (!on) return;
     this.el.pauseStatus.textContent = `Volta ${this.el.lap.textContent}, em ${this.el.pos.textContent} lugar`;
     this.el.resumeBtn.focus({ preventScroll: true });
+  }
+
+  showKeys(on) {
+    this.el.keys.classList.toggle('hidden', !on);
+    this.el.keysBtn.setAttribute('aria-expanded', String(on));
+  }
+
+  /** Fecha a folha de controles da pausa; devolve se ela estava aberta. */
+  closeKeys() {
+    const open = !this.el.keys.classList.contains('hidden');
+    this.showKeys(false);
+    return open;
   }
 
   onPauseMenu({ resume, restart, menu }) {
@@ -406,6 +426,11 @@ export class HUD {
     e.pilotName.textContent = animal.name;
     e.pilotName.style.setProperty('--n', animal.name.length);
     e.pilotLine.textContent = POSTERS[animal.name].line;
+    for (const b of e.paints.children) {
+      const on = Number(b.value) === animal.paint;
+      b.setAttribute('aria-pressed', String(on));
+      if (on) e.paintName.textContent = b.title + (animal.teamPaint == null ? ', a original' : '');
+    }
     for (const c of e.pickGrid.children) {
       const on = c.dataset.name === animal.name;
       c.classList.toggle('sel', on);
@@ -415,6 +440,29 @@ export class HUD {
         e.pickGrid.scrollTo({ left: c.offsetLeft - (e.pickGrid.clientWidth - c.offsetWidth) / 2, behavior: 'smooth' });
       }
     }
+  }
+
+  /** Enter em quem já está escolhido larga, em vez de escolher de novo. */
+  enterStarts(btn, chosen) {
+    btn.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter' || !chosen()) return;
+      ev.preventDefault();
+      this.el.startBtn.click();
+    });
+  }
+
+  /** Amostras de tinta do kart: `paints` é [{ paint, name }]. */
+  buildPaints(paints, onPick) {
+    this.el.paints.replaceChildren(...paints.map(({ paint, name }) => {
+      const b = document.createElement('button');
+      b.value = paint;
+      b.title = name;
+      b.setAttribute('aria-label', name);
+      b.style.setProperty('--paint', hex(paint));
+      b.addEventListener('click', () => onPick(paint));
+      this.enterStarts(b, () => b.getAttribute('aria-pressed') === 'true');
+      return b;
+    }));
   }
 
   /** Fileira de pilotos. Setas trocam; Enter no escolhido larga. */
@@ -440,11 +488,7 @@ export class HUD {
       nm.textContent = a.name;
       card.append(face, nm);
       card.addEventListener('click', () => onPick(a));
-      card.addEventListener('keydown', (ev) => {
-        if (ev.key !== 'Enter' || !card.classList.contains('sel')) return;
-        ev.preventDefault(); // Enter em quem já está escolhido larga, em vez de reescolher
-        this.el.startBtn.click();
-      });
+      this.enterStarts(card, () => card.classList.contains('sel'));
       return card;
     }));
 

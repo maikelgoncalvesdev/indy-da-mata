@@ -105,6 +105,8 @@
         <p id="pilot-num"></p>
         <h2 id="pilot-name"></h2>
         <p id="pilot-line"></p>
+        <p id="paint-label">Cor do kart: <span id="paint-name"></span></p>
+        <div id="paints" role="group" aria-label="cor do kart"></div>
       </section>
 
       <table id="standings" aria-label="classificação final"></table>
@@ -118,8 +120,8 @@
         <p id="records"></p>
         <details id="controls-box">
           <summary>Controles</summary>
-          <div id="controls-sheet">
-            <div id="controls">
+          <div id="controls-sheet" class="keys">
+            <div class="keys-list">
               <div><span><kbd>↑</kbd><kbd>W</kbd></span>acelerar</div>
               <div><span><kbd>↓</kbd><kbd>S</kbd></span>frear, dar ré</div>
               <div><span><kbd>←</kbd><kbd>→</kbd></span>virar</div>
@@ -133,6 +135,7 @@
               <div><span><kbd>H</kbd></span>painéis</div>
               <div><span><kbd>G</kbd></span>gráficos</div>
             </div>
+            <p class="keys-touch">Na tela: ◀ e ▶ viram, Gás acelera, Freio freia e dá ré, Turbo dá um empurrão, ❚❚ pausa.</p>
             <p>No controle: RT acelera, LT freia, A turbo, B freio de mão, X olha para trás, Y câmera, Start pausa.</p>
           </div>
         </details>
@@ -148,8 +151,10 @@
       <h2>Pausa</h2>
       <p id="p-status"></p>
       <button id="p-resume">Continuar</button>
+      <button id="p-keys-btn" aria-expanded="false" aria-controls="p-keys">Controles</button>
       <button id="p-restart">Recomeçar a prova</button>
       <button id="p-menu">Voltar ao menu</button>
+      <div id="p-keys" class="keys hidden"></div>
     </div>
 
     <!-- controles de toque (aparecem só em telas sem teclado) -->

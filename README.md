@@ -4,8 +4,8 @@ Releitura em 3D do velho Indy, feita com HTML, JavaScript e three.js.
 Traçado no formato do Indianapolis Motor Speedway — retângulo arredondado com duas
 retas longas (front/back stretch), quatro curvas de 90° e duas retas curtas (*short
 chutes*) — com ~2 km de volta. Câmera atrás do carro e grid de 10 em fila dupla.
-Você escolhe seu piloto entre 12 animais da fauna brasileira, o tamanho da prova
-(3, 5 ou 10 voltas) e a dificuldade, larga em último e tem 9 CPUs pela frente.
+Você escolhe seu piloto entre 12 animais da fauna brasileira, a cor do kart, o tamanho
+da prova (3, 5 ou 10 voltas) e a dificuldade, larga em último e tem 9 CPUs pela frente.
 
 ## Como rodar
 
@@ -124,6 +124,8 @@ src/main.js       montagem da cena, luz, câmeras, regras da prova e recordes
   piloto: nome, número, pelagem (`color`), anatomia (`kind`) e as cores da equipe
   (`paint` na carenagem, `suit` no macacão e nas faixas). As cores e a frase do cartaz
   ficam em [src/poster.js](src/poster.js), pelo nome. O jogador larga sempre em último
+- Cores de kart no menu: `PAINTS` em [src/main.js](src/main.js). A escolha fica salva por
+  piloto, e os rivais correm sempre na cor da própria equipe
 - Dificuldade: `DIFFICULTIES` em [src/ai.js](src/ai.js) — aderência usada nas curvas,
   velocidade final, elástico e uso do turbo
 - Física do carro: `CAR_SPEC` em [src/car.js](src/car.js) (`latGrip` é a aderência em

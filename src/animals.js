@@ -281,7 +281,9 @@ class HeadKit {
     strap.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
     strap.setIndex(I);
     strap.computeVertexNormals();
-    this.g.add(mesh(tint(strap, color), BATCH.matte, true));
+    const band = mesh(tint(strap, color), BATCH.matte, true);
+    band.name = 'strap';
+    this.g.add(band);
 
     for (const sx of [1, -1]) {
       const { p, n } = this.skin.at(sx * spread, y, z);
@@ -694,16 +696,24 @@ const SPECIES = {
 const _heads = new Map();
 /**
  * Cabeça completa do bicho, usada no kart, no bandeirinha e nos retratos.
- * Esculpir custa algumas dezenas de ms, então cada espécie é feita uma vez.
+ * Esculpir custa algumas dezenas de ms, então cada espécie é feita uma vez; a
+ * tira dos óculos, na cor da equipe, é tingida de novo se o kart mudou de cor.
  */
 export function buildAnimalHead(animal) {
   if (!_heads.has(animal.name)) {
     const kind = animal.kind ?? 'felino';
     const shape = animal.shape ?? (kind === 'felino' ? 'onca' : kind);
     const coat = animal.shape === 'jaguatirica' ? 'jaguatirica' : (SPECIES[kind] ?? SPECIES.felino).coat;
-    _heads.set(animal.name, BUILD[shape](new HeadKit(animal, coat)));
+    const made = BUILD[shape](new HeadKit(animal, coat));
+    made.userData.paint = animal.paint;
+    _heads.set(animal.name, made);
   }
-  return _heads.get(animal.name).clone(); // geometrias e materiais são compartilhados
+  const head = _heads.get(animal.name).clone(); // geometrias e materiais são compartilhados
+  if (animal.paint !== head.userData.paint) {
+    const band = head.getObjectByName('strap');
+    if (band) band.geometry = tint(band.geometry.clone(), animal.paint);
+  }
+  return head;
 }
 
 /* ------------------------------------------------------------------ */

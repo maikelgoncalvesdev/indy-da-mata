@@ -113,6 +113,25 @@ const ANIMALS = [
   { num: 99, name: 'Preguiça',   color: 0x9c8a68, kind: 'preguica',  paint: 0xf48fb1, suit: 0x5a3d2b },
 ];
 
+// Cores de kart que o jogador pode escolher: as das doze equipes.
+const PAINTS = [
+  { paint: 0xf2b705, name: 'amarelo' }, { paint: 0xe2571e, name: 'laranja' }, { paint: 0xd62839, name: 'vermelho' },
+  { paint: 0x8c1c13, name: 'vinho' }, { paint: 0xf48fb1, name: 'rosa' }, { paint: 0x7b3fa0, name: 'roxo' },
+  { paint: 0x1565d8, name: 'azul' }, { paint: 0x1fa37a, name: 'verde' }, { paint: 0x5fb233, name: 'verde-limão' },
+  { paint: 0xf4f4f4, name: 'branco' }, { paint: 0x8d99a6, name: 'cinza' }, { paint: 0x1b1d24, name: 'preto' },
+];
+
+/** O mesmo piloto com o kart de outra cor. */
+function repaint(animal, paint) {
+  if (paint === animal.paint) return animal;
+  const rgb = (c) => [c >> 16, (c >> 8) & 255, c & 255];
+  const [r, g, b] = rgb(paint), [sr, sg, sb] = rgb(animal.suit);
+  // faixas parecidas demais com a carenagem sumiriam: viram grafite ou creme
+  const clash = Math.hypot(r - sr, g - sg, b - sb) < 110;
+  const suit = !clash ? animal.suit : r * 0.3 + g * 0.6 + b * 0.1 > 140 ? 0x15181d : 0xfff3dc;
+  return { ...animal, paint, suit, teamPaint: animal.paint };
+}
+
 function shuffled(arr) {
   const pool = [...arr];
   for (let i = pool.length - 1; i > 0; i--) {
@@ -344,17 +363,36 @@ function placeGrid() {
 }
 
 /* ---- escolhas do jogador ---- */
-function pickPilot(animal) {
-  if (animal.name === player.animal.name) return;
+const byName = (name) => ANIMALS.find((a) => a.name === name);
+
+/** Piloto na cor de kart que o jogador deixou guardada para ele. */
+function dressed(animal) {
+  const paint = store.get('cores', {})[animal.name];
+  return PAINTS.some((p) => p.paint === paint) ? repaint(animal, paint) : animal;
+}
+
+function wear(animal) {
   if (state === 'menu') {
     stage.setPilot(animal);
     hud.setPilot(animal);
   }
-  const mine = player.animal;
-  const rival = cars.find((c) => !c.isPlayer && c.animal.name === animal.name);
   player.setAppearance(animal);
+}
+
+function pickPilot(animal) {
+  if (animal.name === player.animal.name) return;
+  const mine = byName(player.animal.name); // o rival herda o piloto, não a sua pintura
+  const rival = cars.find((c) => !c.isPlayer && c.animal.name === animal.name);
+  wear(dressed(animal));
   rival?.setAppearance(mine); // troca com quem já estava usando esse animal
   store.set('piloto', animal.name);
+}
+
+function pickPaint(paint) {
+  if (paint === player.animal.paint) return;
+  const animal = byName(player.animal.name);
+  store.set('cores', { ...store.get('cores', {}), [animal.name]: paint });
+  wear(repaint(animal, paint));
 }
 
 function pickLaps(n) {
@@ -370,8 +408,9 @@ function pickDifficulty(id) {
   hud.setRecords(recordsText());
 }
 
-const savedPilot = ANIMALS.find((x) => x.name === store.get('piloto'));
+const savedPilot = byName(store.get('piloto'));
 if (savedPilot) pickPilot(savedPilot);
+if (dressed(byName(player.animal.name)).paint !== player.animal.paint) player.setAppearance(dressed(player.animal));
 if (LAP_OPTIONS.includes(store.get('voltas'))) LAPS = store.get('voltas');
 difficulty = DIFFICULTIES.find((d) => d.id === store.get('dificuldade')) ?? difficulty;
 drivers.forEach((d) => d.setDifficulty(difficulty));
@@ -416,6 +455,7 @@ function showMenu() {
     cta: 'Largar',
   });
   hud.buildPicker(ANIMALS, pickPilot);
+  hud.buildPaints(PAINTS, pickPaint);
   hud.setPilot(player.animal);
   hud.buildLapsPicker(LAP_OPTIONS, LAPS, pickLaps);
   hud.buildDifficultyPicker(DIFFICULTIES, difficulty.id, pickDifficulty);
@@ -530,7 +570,7 @@ input.onStart = () => {
   else pause();
 };
 input.onEscape = () => {
-  if (state === 'paused') resume();
+  if (state === 'paused') hud.closeKeys() || resume(); // com os controles abertos, Esc só fecha a folha
   else pause();
 };
 input.onBlur = () => pause();

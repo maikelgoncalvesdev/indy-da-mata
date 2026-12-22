@@ -179,6 +179,8 @@ html, body {
   background: var(--pop); color: var(--near); font-size: clamp(19px, 1.9vw, 27px); font-weight: 700;
 }
 #p-resume { margin-bottom: 14px; }
+/* os controles são outra folha, colada sobre a pista escurecida */
+#p-keys { position: absolute; right: clamp(16px, 4vw, 64px); top: 50%; translate: 0 -50%; width: min(440px, calc(100vw - 32px)); rotate: 1deg; }
 #hud:has(#pause:not(.hidden)) :is(#center, #toasts, #notice, #help, #touch, .warn) { visibility: hidden; }
 
 body.no-hud .panel, body.no-hud #help, body.no-hud #toasts, body.no-hud #notice,
@@ -255,6 +257,7 @@ body.touch #toasts { top: 56px; }
 /* a folha desce do alto quando não há largura para entrar de lado */
 @media (max-width: 760px) and (orientation: portrait) {
   #pause { --lean: 12vw; justify-content: flex-start; padding-top: 15vh; }
+  #p-keys { top: auto; bottom: 24px; translate: none; }
   #pause::before { clip-path: polygon(0 0, 100% 0, 100% calc(74% + var(--band) - var(--lean)), 0 calc(74% + var(--band))); }
   #pause::after { --sx: 82%; --sy: 66%; --sr: 24vw; --hill: 0%; clip-path: polygon(0 0, 100% 0, 100% calc(74% - var(--lean)), 0 74%); }
 }
@@ -265,6 +268,8 @@ body.touch #toasts { top: 56px; }
   #pause h2 { font-size: 76px; }
   #p-status { margin: 6px 0 18px 1em; font-size: 17px; }
   #p-resume { margin-bottom: 4px; }
+  #pause :is(#p-keys-btn, #p-restart, #p-menu) { padding: 9px 4px; }
+  #p-keys { width: 400px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

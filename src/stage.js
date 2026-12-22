@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildCarMesh, WheelField } from './kart.js';
 import { buildMarshal } from './animals.js';
+import { disposeTree } from './meshutil.js';
 import { CREAM, POSTERS } from './poster.js';
 
 /* ------------------------------------------------------------------ */
@@ -379,15 +380,18 @@ export function createStage(renderer, env) {
   }
 
   function setPilot(animal) {
-    const changed = shown.mesh?.userData.pilot !== animal.name;
+    const look = `${animal.name}-${animal.paint}`;
+    const changed = shown.mesh?.userData.look !== look;
     setInks(POSTERS[animal.name], !shown.mesh);
     if (!changed) return;
-    if (!karts.has(animal.name)) {
+    if (shown.mesh) { kartGroup.remove(shown.mesh); kick = calm ? 0 : 1; }
+    const old = karts.get(animal.name);
+    if (old?.userData.look !== look) { // guarda um kart por piloto, na última cor
+      if (old) disposeTree(old);
       const m = buildCarMesh(animal.paint, animal);
-      m.userData.pilot = animal.name;
+      m.userData.look = look;
       karts.set(animal.name, m);
     }
-    if (shown.mesh) { kartGroup.remove(shown.mesh); kick = calm ? 0 : 1; }
     shown.mesh = karts.get(animal.name);
     shown.wheels = shown.mesh.userData.wheels;
     shown.mesh.userData.wheels.forEach((w) => { if (w.userData.front) w.rotation.y = -0.3; });
