@@ -71,6 +71,46 @@ export function flattenByMaterial(root) {
   return root;
 }
 
+const SHADOW_ONLY = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+SHADOW_ONLY.userData.shared = true;
+
+/**
+ * Casca simplificada que projeta a sombra no lugar das malhas de `root`: os
+ * vértices de cada cubo de lado `cell` viram um só. No mapa de sombra ninguém
+ * nota, e o kart passa de cinco desenhos de ~5 mil triângulos para um pequeno.
+ */
+export function addShadowProxy(root, cell = 0.1) {
+  const ids = new Map(), sum = [], index = [], seen = new Set();
+  for (const m of root.children) {
+    if (!m.isMesh || !m.castShadow) continue;
+    m.castShadow = false;
+    const p = m.geometry.attributes.position, ix = m.geometry.index;
+    const map = new Uint32Array(p.count);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const key = ((Math.floor(x / cell) + 128) * 256 + Math.floor(y / cell) + 128) * 256 + Math.floor(z / cell) + 128;
+      let q = ids.get(key);
+      if (q === undefined) { q = sum.length; ids.set(key, q); sum.push([0, 0, 0, 0]); }
+      const s = sum[q];
+      s[0] += x; s[1] += y; s[2] += z; s[3]++;
+      map[i] = q;
+    }
+    for (let i = 0; i < ix.count; i += 3) {
+      let a = map[ix.getX(i)], b = map[ix.getX(i + 1)], c = map[ix.getX(i + 2)];
+      if (a === b || b === c || a === c) continue;
+      while (a > b || a > c) [a, b, c] = [b, c, a]; // mesma ordem de giro, menor índice na frente
+      const key = (a * 65536 + b) * 65536 + c;
+      if (!seen.has(key)) { seen.add(key); index.push(a, b, c); }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(sum.flatMap(([x, y, z, n]) => [x / n, y / n, z / n]), 3));
+  g.setIndex(index);
+  const proxy = new THREE.Mesh(g, SHADOW_ONLY);
+  proxy.castShadow = true;
+  root.add(proxy);
+}
+
 /** Geometria única a partir de um grupo (usada para semear InstancedMesh). */
 export function bakeGeometry(group, material) {
   group.updateMatrixWorld(true);

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TRACK, PERIMETER, LANDMARKS, PIT, sample, pitBounds, asphaltTexture } from './track.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { flattenByMaterial, bakeGeometry } from './meshutil.js';
-import { buildAnimalHead, animalMaterials, torsoGeometry } from './car.js';
+import { buildMarshal } from './animals.js';
 
 const U_MAIN = LANDMARKS.frontMid;  // meio do front stretch (largada)
 const U_BACK = LANDMARKS.backMid;   // meio do back stretch
@@ -572,7 +572,6 @@ let _marshalCloth = null;
 
 function buildFlagMarshal(animal) {
   const g = new THREE.Group();
-  const { coat, tail, fur, accMat, white } = animalMaterials(animal);
   const pole = new THREE.MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.5, metalness: 0.3 });
   if (!_marshalCloth) {
     _marshalCloth = new THREE.MeshStandardMaterial({
@@ -588,71 +587,20 @@ function buildFlagMarshal(animal) {
     return m;
   };
 
-  // pernas: coxa, joelho, canela e pé — em pé, levemente afastadas
-  for (const sx of [1, -1]) {
-    const leg = new THREE.Group();
-    leg.position.set(sx * 0.24, 0.9, 0);
-    leg.rotation.z = sx * 0.06;
-    g.add(leg);
-    add(new THREE.CapsuleGeometry(0.15, 0.26, 4, 10), fur, 0, -0.1, 0.02, leg);
-    add(new THREE.SphereGeometry(0.13, 10, 8), fur, 0, -0.36, 0, leg);
-    add(new THREE.CapsuleGeometry(0.11, 0.26, 4, 10), fur, 0, -0.58, -0.02, leg);
-    add(new THREE.SphereGeometry(0.15, 10, 8), fur, 0, -0.8, 0.08, leg).scale.set(1, 0.55, 1.7);
-  }
-
-  // tronco e ventre claro (mesmo torso dos pilotos)
-  const body = new THREE.Group();
-  body.position.set(0, 1.3, 0);
-  g.add(body);
-  add(torsoGeometry(0.44), fur, 0, 0, 0, body);
-  add(new THREE.SphereGeometry(0.3, 14, 10), coat === 'pena' ? accMat : white, 0, -0.06, 0.18, body)
-    .scale.set(0.9, 1.15, 0.55);
-  add(new THREE.CapsuleGeometry(0.17, 0.12, 4, 10), fur, 0, 0.44, 0.03, body);
-
-  // cauda, acompanhando uma curva (aves e capivara ficam sem)
-  if (tail) {
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, 1.15, -0.3),
-      new THREE.Vector3(0.04, 0.95, -0.66),
-      new THREE.Vector3(0.12, 1.0, -0.98),
-      new THREE.Vector3(0.2, 1.3, -1.1),
-    ]);
-    for (let i = 0; i <= 8; i++) {
-      const p = curve.getPoint(i / 8);
-      add(new THREE.SphereGeometry(0.13 - 0.08 * (i / 8), 10, 8), fur, p.x, p.y, p.z);
-    }
-  }
-
-  // cabeça da espécie (a mesma malha dos pilotos)
-  const head = buildAnimalHead(animal);
-  head.position.set(0, 1.98, 0.06);
-  g.add(head);
-
+  // corpo de macacão e cabeça da espécie, os mesmos dos pilotos
+  const { body, head, arm: sleeve } = buildMarshal(animal);
+  g.add(body, head);
   g.scale.setScalar(1.2); // lido de longe, da pista
-
-  // braço parado: ombro, cotovelo e mão ao longo do corpo
-  const idle = new THREE.Group();
-  idle.position.set(-0.46, 1.62, 0.04);
-  idle.rotation.set(0.25, 0, -0.2);
-  g.add(idle);
-  add(new THREE.SphereGeometry(0.15, 12, 10), fur, 0, 0, 0, idle);
-  add(new THREE.CapsuleGeometry(0.1, 0.3, 4, 10), fur, 0, -0.26, 0, idle);
-  add(new THREE.CapsuleGeometry(0.085, 0.26, 4, 10), fur, 0, -0.58, 0.04, idle);
-  add(new THREE.SphereGeometry(0.12, 10, 8), accMat, 0, -0.8, 0.06, idle);
 
   // braço da bandeirada: pivô no ombro, tudo o que se move pendura aqui
   const arm = new THREE.Group();
-  arm.position.set(0.46, 1.62, 0.06);
+  arm.position.set(0.38, 1.5, 0);
+  arm.add(sleeve);
   g.add(arm);
-  add(new THREE.SphereGeometry(0.15, 12, 10), fur, 0, 0, 0, arm);
-  add(new THREE.CapsuleGeometry(0.1, 0.34, 4, 10), fur, 0, 0.3, 0, arm);
-  add(new THREE.CapsuleGeometry(0.085, 0.28, 4, 10), fur, 0, 0.64, 0, arm);
-  add(new THREE.SphereGeometry(0.13, 12, 10), accMat, 0, 0.86, 0.02, arm);
-
   // mastro na mão, com o pano pendurado de lado
-  add(new THREE.CylinderGeometry(0.05, 0.05, 1.9, 8), pole, 0, 1.45, 0.02, arm);
+  add(new THREE.CylinderGeometry(0.05, 0.05, 1.9, 8), pole, 0, 1.32, 0.06, arm);
   const clothPivot = new THREE.Group();
-  clothPivot.position.set(0, 2.3, 0.02);
+  clothPivot.position.set(0, 2.17, 0.06);
   arm.add(clothPivot);
   const flag = buildFlag(1.7, 1.15, _marshalCloth);
   flag.position.set(0.9, -0.35, 0);
@@ -663,7 +611,6 @@ function buildFlagMarshal(animal) {
     arm.rotation.z = Math.sin(t * 7) * 1.05;
     arm.rotation.x = Math.sin(t * 3.5) * 0.14;
     clothPivot.rotation.z = Math.sin(t * 7 - 0.7) * 0.4;
-    idle.rotation.x = 0.25 + Math.sin(t * 3.5 + 1.2) * 0.2;
     body.rotation.y = Math.sin(t * 3.5) * 0.13;
     head.rotation.y = Math.sin(t * 3.5 + 0.5) * 0.18;
     head.rotation.z = Math.sin(t * 7) * 0.06;

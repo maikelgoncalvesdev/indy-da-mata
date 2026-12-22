@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildAnimalHead } from './car.js';
+import { buildAnimalHead } from './animals.js';
 
 /**
  * Rende as cabeças dos pilotos uma única vez no boot e devolve um PNG por
@@ -33,13 +33,20 @@ export function renderPortraits(animals, size = 224) {
   scene.add(key, rim);
 
   const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
-  camera.position.set(0.75, 0.42, 2.5);
-  camera.lookAt(0, 0.02, 0);
+  const view = new THREE.Vector3(0.28, 0.14, 1).normalize();
+  const box = new THREE.Box3(), mid = new THREE.Vector3(), dim = new THREE.Vector3();
 
   for (const a of animals) {
     const head = buildAnimalHead(a);
     head.rotation.y = -0.5; // três-quartos aberto: mostra focinho e bico de lado
     scene.add(head);
+    // enquadra pelo tamanho do bicho; focinhos muito compridos podem encostar
+    // na borda, senão a cabeça sumiria no retrato
+    box.setFromObject(head).getCenter(mid);
+    box.getSize(dim);
+    const half = Math.min(0.66, Math.max(dim.x, dim.y) * 0.53);
+    camera.position.copy(mid).addScaledVector(view, half / Math.tan((camera.fov * Math.PI) / 360) + 0.35);
+    camera.lookAt(mid);
     renderer.render(scene, camera);
     out.set(a.name, renderer.domElement.toDataURL('image/png'));
     scene.remove(head);

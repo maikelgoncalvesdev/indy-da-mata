@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TRACK, PERIMETER, buildTrackMeshes, sample, project, pitBounds, signedMeters } from './track.js';
-import { Car, CAR_SPEC, WheelField, updateDraft, collideCars } from './car.js';
+import { Car, CAR_SPEC, updateDraft, collideCars } from './car.js';
+import { WheelField } from './kart.js';
 import { AIDriver, DIFFICULTIES } from './ai.js';
 import { Input } from './input.js';
 import { buildScenery, SUN_DIR } from './scenery.js';
@@ -93,21 +94,22 @@ function updateSun(x, z) {
 /* ------------------------------------------------------------------ */
 /* Pilotos                                                             */
 /* ------------------------------------------------------------------ */
-// Cada piloto é um animal da fauna brasileira; `kind` define o formato da
-// cabeça, `color` a pelagem/kart, `accent` bicos/orelhas/focinhos.
+// Cada piloto é um animal da fauna brasileira; `kind` define a anatomia e a
+// cauda, `shape` uma variação dela e `color` a pelagem. `paint` e `suit` são as
+// cores da equipe: carenagem e luvas numa, macacão e faixas na outra.
 const ANIMALS = [
-  { num: 10, name: 'Onça',        color: 0xd9a441, kind: 'felino',   accent: 0x2a2018, spots: true },
-  { num: 7, name: 'Jaguatirica', color: 0xc17a2e, kind: 'felino',   accent: 0x2a2018, spots: true },
-  { num: 23, name: 'Macaco',      color: 0x7a4f2a, kind: 'macaco',   accent: 0xcaa06a },
-  { num: 4, name: 'Quati',       color: 0x6e4a30, kind: 'quati',    accent: 0xd9c2a0 },
-  { num: 88, name: 'Tucano',      color: 0x17171f, kind: 'tucano',   accent: 0xf5a623 },
-  { num: 12, name: 'Arara',       color: 0x1f6fe0, kind: 'arara',    accent: 0xf5c542 },
-  { num: 3, name: 'Capivara',    color: 0x8a5a2b, kind: 'capivara', accent: 0x5c3a1c },
-  { num: 14, name: 'Tatu',        color: 0xa08e73, kind: 'tatu',     accent: 0x6b5a42 },
-  { num: 27, name: 'Jacaré',      color: 0x3d7a3a, kind: 'reptil',   accent: 0x27551f },
-  { num: 20, name: 'Lobo-guará',  color: 0xc0552a, kind: 'canideo',  accent: 0x1a1a1a },
-  { num: 55, name: 'Tamanduá',    color: 0x4a4a55, kind: 'tamandua', accent: 0xe6e6ea },
-  { num: 99, name: 'Preguiça',    color: 0x9c8f70, kind: 'preguica', accent: 0x5a4c38 },
+  { num: 10, name: 'Onça',       color: 0xd9962f, kind: 'felino',    paint: 0xf2b705, suit: 0x15181d },
+  { num: 7, name: 'Jaguatirica', color: 0xc98a45, kind: 'felino',    paint: 0xe2571e, suit: 0xfff3dc, shape: 'jaguatirica' },
+  { num: 23, name: 'Macaco',     color: 0x8a5a30, kind: 'macaco',    paint: 0xd62839, suit: 0xffd23f },
+  { num: 4, name: 'Quati',       color: 0x8a5c3a, kind: 'quati',     paint: 0x7b3fa0, suit: 0xf0e6d2 },
+  { num: 88, name: 'Tucano',     color: 0x17171f, kind: 'tucano',    paint: 0x1b1d24, suit: 0xff8a00 },
+  { num: 12, name: 'Arara',      color: 0x1f6fe0, kind: 'arara',     paint: 0x1565d8, suit: 0xffd23f },
+  { num: 3, name: 'Capivara',    color: 0x96623a, kind: 'capivara',  paint: 0x1fa37a, suit: 0xf4efe2 },
+  { num: 14, name: 'Tatu',       color: 0xa99578, kind: 'tatu',      paint: 0x8d99a6, suit: 0xd62839 },
+  { num: 27, name: 'Jacaré',     color: 0x4a8c3f, kind: 'reptil',    paint: 0x5fb233, suit: 0x12351f },
+  { num: 20, name: 'Lobo-guará', color: 0xc8592a, kind: 'canideo',   paint: 0x8c1c13, suit: 0xf4efe2 },
+  { num: 55, name: 'Tamanduá',   color: 0x6a666c, kind: 'tamandua',  paint: 0xf4f4f4, suit: 0x1565d8 },
+  { num: 99, name: 'Preguiça',   color: 0x9c8a68, kind: 'preguica',  paint: 0xf48fb1, suit: 0x5a3d2b },
 ];
 
 function shuffled(arr) {
@@ -126,7 +128,7 @@ const CPU_COUNT = 9;
 const roster = shuffled(ANIMALS).slice(0, CPU_COUNT + 1);
 const GRID = roster.map((a, i) => ({
   name: a.name,
-  color: a.color,
+  color: a.paint,
   animal: a,
   player: i === CPU_COUNT,
 }));

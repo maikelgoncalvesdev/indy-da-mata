@@ -92,7 +92,10 @@ index.html        markup + HUD + importmap do three.js
 css/style.css     HUD (painéis, tacômetro, minimapa, telas de largada e resultado)
 serve.mjs         servidor estático sem dependências
 src/track.js      matemática do oval, linha de corrida ideal, geometria, muros e alambrado
-src/car.js        modelo 3D do kart + piloto-animal, física, vácuo e batidas
+src/car.js        física do kart, vácuo e batidas
+src/kart.js       modelo 3D do kart (carenagem, asas, mecânica) e das rodas
+src/animals.js    os 12 bichos: cabeças, macacão, caudas e o bandeirinha
+src/sdf.js        escultura por campo de distância, usada nos bichos
 src/ai.js         piloto da CPU (perfil de velocidade, escolha de faixa, turbo) e dificuldades
 src/input.js      teclado, controle e botões de toque
 src/scenery.js    céu, serras, arquibancadas, boxes, pit lane, torre de bandeirada, mata, miolo
@@ -114,7 +117,8 @@ src/main.js       montagem da cena, luz, câmeras, regras da prova e recordes
   (`longStraight`, `shortChute`, `radius`, `width`) — a geometria toda é derivada desses
   quatro números
 - Grid: `CPU_COUNT` e a lista `ANIMALS` em [src/main.js](src/main.js) — cada animal é um
-  piloto (nome, número, cor, formato da cabeça). O jogador larga sempre em último
+  piloto: nome, número, pelagem (`color`), anatomia (`kind`) e as cores da equipe
+  (`paint` na carenagem, `suit` no macacão e nas faixas). O jogador larga sempre em último
 - Dificuldade: `DIFFICULTIES` em [src/ai.js](src/ai.js) — aderência usada nas curvas,
   velocidade final, elástico e uso do turbo
 - Física do carro: `CAR_SPEC` em [src/car.js](src/car.js) (`latGrip` é a aderência em
